@@ -94,9 +94,16 @@ internal static class WindowInput
 		if ( !OperatingSystem.IsLinux() || editorWindow == IntPtr.Zero )
 			return;
 
+		grab &= !System.Diagnostics.Debugger.IsAttached;
+		if ( grab == keyboardGrabbed )
+			return;
+
+		keyboardGrabbed = grab;
 		if ( !SDL_SetWindowKeyboardGrab( editorWindow, grab ) )
 			Log.Warning( $"Couldn't {(grab ? "grab" : "release")} the keyboard for play mode: {Sdl.GetError()}" );
 	}
+
+	static bool keyboardGrabbed;
 
 	internal static void OnEditorGameFocusChange( IntPtr hwnd, bool value )
 	{
@@ -148,9 +155,9 @@ internal static class WindowInput
 		var window = InputWindow;
 		value &= active && focused;
 		var actual = SdlWindow.SetRelativeMouseMode( window, value );
+		GrabKeyboard( actual );
 		if ( relative == actual ) return;
 		relative = actual;
-		GrabKeyboard( relative );
 		IToolsDll.Current?.SetRelativeMouseOverride( relative );
 	}
 
