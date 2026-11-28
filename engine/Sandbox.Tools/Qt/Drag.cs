@@ -212,8 +212,16 @@ namespace Editor
 				if ( f.Length < pre.Length + 1 ) return null;
 				if ( !f.StartsWith( pre ) ) return null;
 
-				return f[pre.Length..];
+				return LocalFile( f );
 			}
+		}
+
+		static string LocalFile( string url )
+		{
+			if ( !OperatingSystem.IsWindows() && Uri.TryCreate( url.Trim().Replace( "#", "%23" ), UriKind.Absolute, out var uri ) && uri.IsFile )
+				return uri.LocalPath;
+
+			return url["file:///".Length..];
 		}
 
 		/// <summary>
@@ -239,7 +247,7 @@ namespace Editor
 					// Windows file explorer drags..
 					if ( file.Length > pre.Length + 1 && file.StartsWith( pre ) )
 					{
-						output.Add( file[pre.Length..] );
+						output.Add( LocalFile( file ) );
 					}
 
 					// If URL is a file, and the text has a dot, it's probably a file
