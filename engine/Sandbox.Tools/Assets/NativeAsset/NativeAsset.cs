@@ -137,7 +137,8 @@ internal class NativeAsset : Asset
 		{
 			return;
 		}
-		if ( AssetType == AssetType.Model && !EngineTools.EnsureAvailable( "modeldoc_editor" ) )
+
+		if ( EngineTools.GetNativeEditor( AssetType?.FileExtension ) is { } library && !EngineTools.EnsureAvailable( library ) )
 		{
 			return;
 		}
