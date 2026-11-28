@@ -9,7 +9,7 @@ namespace Sandbox;
 /// <see cref="JobDispatcher"/> runs a job in its caller's mode, so a result doesn't depend on which thread worked it out.
 /// </summary>
 [SkipHotload]
-internal static partial class FloatingPointMode
+internal static class FloatingPointMode
 {
 	/// <summary>
 	/// Denormal inputs and results are flushed to zero (<c>_DN_FLUSH</c>).
@@ -37,15 +37,13 @@ internal static partial class FloatingPointMode
 		Write( mode, Mask );
 	}
 
-	// Out of line: a P/Invoke without a GC transition is inlined into its caller and bound when the caller is compiled,
-	// so calling it from Current or Set directly fails on Linux (no ucrtbase.dll) even though Supported is false there.
 	[MethodImpl( MethodImplOptions.NoInlining )]
-	static uint Read() => ControlFp( 0, 0 );
+	static unsafe uint Read() => ControlFp( 0, 0 );
 
 	[MethodImpl( MethodImplOptions.NoInlining )]
-	static void Write( uint value, uint mask ) => ControlFp( value, mask );
+	static unsafe void Write( uint value, uint mask ) => ControlFp( value, mask );
 
-	[LibraryImport( "ucrtbase.dll", EntryPoint = "_controlfp" )]
-	[SuppressGCTransition]
-	private static partial uint ControlFp( uint value, uint mask );
+	static readonly unsafe delegate* unmanaged[Cdecl, SuppressGCTransition]<uint, uint, uint> ControlFp = Supported
+		? (delegate* unmanaged[Cdecl, SuppressGCTransition]<uint, uint, uint>)NativeLibrary.GetExport( NativeLibrary.Load( "ucrtbase.dll" ), "_controlfp" )
+		: null;
 }
