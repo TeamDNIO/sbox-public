@@ -371,6 +371,8 @@ internal class ToolsDll : IToolsDll
 		await CloudAsset.AddNewServerPackages();
 	}
 
+	HashSet<string> IToolsDll.FindUsedFiles( Project project, string sceneJson ) => LocalJoinFiles.Find( project, sceneJson );
+
 	void IToolsDll.RunFrame()
 	{
 		using ( Sandbox.Diagnostics.PerformanceStats.Timings.Editor.Scope() )
