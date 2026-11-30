@@ -269,7 +269,7 @@ public static partial class AssetSystem
 		if ( package is null || !package.InstallsFromWorkshop )
 			return null;
 
-		var item = Sandbox.Services.Ugc.GetItem( package.WorkshopId );
+		var item = Storage.GetInstallInfo( package.WorkshopId );
 		return item is { IsInstalled: true } ? item.InstallFolder : null;
 	}
 
