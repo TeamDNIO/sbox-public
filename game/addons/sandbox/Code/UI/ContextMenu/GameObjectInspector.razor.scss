@@ -7,6 +7,17 @@
         flex-direction: column;
         overflow: hidden;
         width: 100%;
+
+        > .body
+        {
+            flex-direction: column;
+            gap: 2px;
+
+            > *
+            {
+                flex-shrink: 0;
+            }
+        }
     }
 
     GameObjectInspector .object-info
@@ -19,7 +30,7 @@
         color: $ui-text-muted;
         border-bottom: 1px solid $ui-separator;
 
-        span
+        .stat
         {
             gap: 4px;
             align-items: center;
@@ -34,7 +45,7 @@
         padding: 10px 8px;
     }
 
-    GameObjectInspector .material-row
+    GameObjectInspector > .body > .material-row
     {
         flex-direction: row;
         align-items: center;
@@ -42,18 +53,18 @@
         padding: 2px 0;
         width: 100%;
 
-        > label, > .label
+        > .label
         {
             flex-shrink: 0;
             font-size: $ui-settings-font;
             color: $ui-text-label;
-            width: 121px;
+            width: 32%;
             padding-right: 6px;
         }
 
-        .material-picker
+        &.skin-row
         {
-            min-width: 0px;
+            padding-top: 5px;
         }
 
         .material-revert
@@ -82,7 +93,7 @@
         }
     }
 
-    GameObjectInspector UISheet UIColor
+    GameObjectInspector UISheet .colorcontrol
     {
         justify-content: flex-end;
     }

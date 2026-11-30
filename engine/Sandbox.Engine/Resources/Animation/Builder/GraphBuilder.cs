@@ -361,10 +361,10 @@ public sealed partial class GraphBuilder
 		var native = BuildNative( root );
 		try
 		{
-			using var buffer = native.Compile( root.Index, model ?? "", variation );
-			if ( buffer.IsNull )
+			var bytes = native.Compile( root.Index, model ?? "", variation );
+			if ( bytes is null )
 				throw new InvalidOperationException( native.GetErrorString() );
-			return buffer.ToArray();
+			return bytes;
 		}
 		finally
 		{
@@ -386,7 +386,9 @@ public sealed partial class GraphBuilder
 			{
 				var skeleton = runtimeSkeleton;
 				if ( skeleton is null && Mounting.MountUtility.IsMountPath( skeletonPath ) )
+#pragma warning disable CA2000 // The mount owns the shared skeleton returned by Load.
 					skeleton = Animation.Skeleton.Load( SkeletonReference );
+#pragma warning restore CA2000
 				if ( runtimeSkeleton is not null && !skeleton.IsValid() )
 					throw new InvalidOperationException( "The runtime skeleton has been disposed." );
 				if ( skeleton.IsValid() )
@@ -437,7 +439,9 @@ public sealed partial class GraphBuilder
 				{
 					var clip = slot.Resource;
 					if ( clip is null && Mounting.MountUtility.IsMountPath( slot.Reference.ResolvePath() ) )
+#pragma warning disable CA2000 // The mount owns the shared clip returned by Load.
 						clip = Animation.Clip.Load( slot.Reference );
+#pragma warning restore CA2000
 					if ( slot.Resource is not null && !clip.IsValid() )
 						throw new InvalidOperationException( "The runtime clip has been disposed." );
 					if ( clip.IsValid() )
@@ -453,8 +457,10 @@ public sealed partial class GraphBuilder
 				{
 					var graph = slot.Resource;
 					if ( graph is null && Mounting.MountUtility.IsMountPath( slot.Graph.ResolvePath() ) )
+#pragma warning disable CA2000 // Both paths load a shared graph owned by the mount.
 						graph = string.IsNullOrEmpty( slot.Variation ) ? Graph.Load( slot.Graph )
 							: Graph.Load( $"{slot.Graph.ResolvePath()}+{slot.Variation}.ag" );
+#pragma warning restore CA2000
 					if ( slot.Resource is not null && !graph.IsValid() )
 						throw new InvalidOperationException( $"Referenced graph '{slot.Graph}' has been disposed." );
 					if ( graph.IsValid() )
@@ -505,5 +511,19 @@ public sealed partial class GraphBuilder
 		{
 			native.DeleteThis();
 		}
+	}
+}
+
+static class GraphBuilderInputs
+{
+	// Enumerable.ToArray passes its result to the source's CopyTo, which could keep it and rewrite it after validation
+	internal static T[] Snapshot<T>( this IEnumerable<T> source )
+	{
+		ArgumentNullException.ThrowIfNull( source );
+
+		var list = new List<T>();
+		foreach ( var item in source )
+			list.Add( item );
+		return list.ToArray();
 	}
 }

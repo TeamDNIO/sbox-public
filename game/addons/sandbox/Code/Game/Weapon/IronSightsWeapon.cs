@@ -29,6 +29,11 @@ public abstract class IronSightsWeapon : BaseBulletWeapon
 
 	private float _aimFovBlend;
 
+	/// <summary>
+	/// How far into aiming down sights the view is, 0 to 1 - eased over <see cref="AimFovTransitionTime"/>.
+	/// </summary>
+	public float AimBlend => _aimFovBlend;
+
 	protected override Vector3 ViewModelOffset => AimOffset * _aimFovBlend;
 
 	// Synced (owner-authoritative) so the host's authoritative shot trace sees it too - otherwise ADS
@@ -59,8 +64,8 @@ public abstract class IronSightsWeapon : BaseBulletWeapon
 		IsAiming = wantsAim;
 		ViewModel?.RunEvent<ViewModel>( x =>
 		{
-			x.Renderer?.Set( "ironsights", IsAiming ? 1 : 0 );
-			x.Renderer?.Set( "ironsights_fire_scale", IsAiming ? IronSightsFireScale : 1f );
+			x.Renderer?.Animation.Parameters.TrySet( "ironsights", IsAiming );
+			x.Renderer?.Animation.Parameters.TrySet( "ironsights_fire_scale", IsAiming ? IronSightsFireScale : 1f );
 		} );
 	}
 

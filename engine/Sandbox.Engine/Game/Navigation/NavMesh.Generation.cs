@@ -7,6 +7,10 @@ namespace Sandbox.Navigation;
 
 public sealed partial class NavMesh
 {
+	static readonly ProfileScope CpuUpdateCache = new( "Navigation.UpdateTileCache" );
+	static readonly ProfileScope CpuLoadTiles = new( "Navigation.LoadTiles" );
+	static readonly ProfileScope CpuBuildTile = new( "Navigation.BuildTile" );
+
 	private readonly record struct TileBuild( TileJob Job, Task Task, NVector3[] Vertices, int[] Indices );
 
 	// A library mesh with the areas and links it was given, by component, and its builds under way
@@ -30,6 +34,8 @@ public sealed partial class NavMesh
 
 		// Tiles whose generated links are compared with the components next, and those whose components came from a bake
 		public readonly HashSet<(int X, int Y)> LinkTiles = new(), BakedLinkTiles = new();
+		// Completed local changes that can invalidate a ladder's landings or clearance.
+		public readonly HashSet<(int X, int Y)> LadderTiles = new();
 	}
 
 	// The mesh in use, and the one being built aside. Tile calls go to the second while there is one.
@@ -119,6 +125,7 @@ public sealed partial class NavMesh
 			for ( int y = tiles.Top; y <= tiles.Bottom; y++ )
 			{
 				work.Mesh.RemoveTile( x, y );
+				work.LadderTiles.Add( (x, y) );
 				work.FirstPass.Remove( (x, y) );
 				work.Worlds.Remove( (x, y) );
 				if ( work.BakedLinkTiles.Remove( (x, y) ) ) work.LinkTiles.Add( (x, y) );
@@ -195,12 +202,12 @@ public sealed partial class NavMesh
 	// One round of the tile flow. A mesh built aside takes over once every tile it started with has been built.
 	internal void UpdateCache( PhysicsWorld world )
 	{
+		using var cpu = CpuUpdateCache.Start();
 		ThreadSafe.AssertIsMainThread();
 
 		if ( live is null ) return;
 
-		CurrentCosts();
-		CurrentLinkPrices();
+		CurrentPrices();
 		if ( generatedRoot is not null && (!generatedRoot.IsValid() || generatedRoot.IsDestroyed) ) RestoreGeneratedLinks();
 		UpdateTiles( live, world );
 		if ( next is not null )
@@ -216,6 +223,7 @@ public sealed partial class NavMesh
 			}
 		}
 
+		UpdateLadderLinks( world );
 		ReadLinkEnds();
 	}
 
@@ -239,17 +247,21 @@ public sealed partial class NavMesh
 				// The tile goes, or it would be built forever
 				Log.Warning( build.Task.Exception, $"Navmesh: Exception while generating tile {build.Job.X},{build.Job.Y}" );
 				work.Mesh.RemoveTile( build.Job.X, build.Job.Y );
+				work.LadderTiles.Add( (build.Job.X, build.Job.Y) );
 				failedBuilds++;
 			}
 			jobs[done++] = build.Job;
 		}
 
 		// Also publishes link changes and removed tiles
-		failedBuilds += work.Mesh.Commit( jobs.AsSpan( 0, done ) );
+		using ( CpuLoadTiles.Start() )
+			failedBuilds += work.Mesh.Commit( jobs.AsSpan( 0, done ) );
 
 		for ( int i = 0; i < done; i++ )
 		{
 			var job = jobs[i];
+			// Cached jobs with unchanged areas and seam-only jobs do not change ladder landings.
+			if ( job.Status is TileJobStatus.Built or TileJobStatus.Failed ) work.LadderTiles.Add( (job.X, job.Y) );
 			// A job that came back asking for geometry built nothing, and its tile gets another
 			if ( job.Status != TileJobStatus.NeedsGeometry ) work.FirstPass.Remove( (job.X, job.Y) );
 			if ( job.Status == TileJobStatus.Failed ) Log.Warning( $"Navmesh: tile {job.X},{job.Y} was not built: {job.Error}" );
@@ -279,6 +291,7 @@ public sealed partial class NavMesh
 
 			var task = Task.Run( () =>
 			{
+				using var cpu = CpuBuildTile.Start();
 				if ( !builders.TryDequeue( out var builder ) ) builder = new NavBuilder();
 				try { builder.Build( job ); }
 				finally { builders.Enqueue( builder ); }

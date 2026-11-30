@@ -1,4 +1,4 @@
-﻿using Sandbox.Engine;
+using Sandbox.Engine;
 using Sandbox.Network;
 using Sandbox.Utility;
 using System.IO;
@@ -26,6 +26,7 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 	internal SceneNetworkSystem( Internal.TypeLibrary typeLibrary, NetworkSystem system )
 	{
 		Instance = this;
+		Input.ResetNetworkInput();
 		DeltaSnapshots = new( this );
 
 		Library = typeLibrary;
@@ -157,61 +158,72 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 
 	private void SendNetworkSpawnBatch()
 	{
-		// Late joiners get the current scene snapshot, not these transient spawn messages.
-		if ( BatchSpawnList.Count == 0 || !HasBroadcastRecipients() )
-		{
-			BatchSpawnList.Clear();
-			return;
-		}
+		if ( BatchSpawnList.Count == 0 ) return;
 
-		// If we only have one, just send a normal message.
-		if ( BatchSpawnList.Count == 1 )
+		// Detach the pending list before serialization runs callbacks that can spawn objects.
+		var batch = BatchSpawnList;
+		BatchSpawnList = ObjectPool<List<NetworkObject>>.Get();
+		try
 		{
-			var networkObject = BatchSpawnList.FirstOrDefault();
+			batch.RemoveAll( static networkObject => !networkObject.PreparePendingCreate() );
 
-			if ( !(networkObject.GameObject?.IsDestroyed ?? true) )
+			// Late joiners receive only the current snapshot.
+			if ( batch.Count == 0 || !HasBroadcastRecipients() ) return;
+
+			if ( batch.Count == 1 )
 			{
-				Broadcast( networkObject.GetCreateMessage() );
-
+				var networkObject = batch[0];
+				var create = networkObject.GetCreateMessage();
+				if ( !networkObject.PreparePendingCreate() ) return;
+				Broadcast( create );
 				foreach ( var recipient in GetFilteredConnections() )
-				{
 					networkObject.MarkCreateMessageSent( recipient );
-				}
+				return;
 			}
 
-			BatchSpawnList.Clear();
-			return;
-		}
-
-		var msg = new ObjectCreateBatchMsg();
-		var list = new List<ObjectCreateMsg>();
-
-		foreach ( var networkObject in BatchSpawnList )
-		{
-			if ( networkObject.GameObject?.IsDestroyed ?? true )
-				continue;
-
-			list.Add( networkObject.GetCreateMessage() );
-		}
-
-		msg.CreateMsgs = list.ToArray();
-
-		Broadcast( msg );
-
-		var recipients = GetFilteredConnections().ToList();
-
-		foreach ( var networkObject in BatchSpawnList )
-		{
-			if ( networkObject.GameObject?.IsDestroyed ?? true )
-				continue;
-
-			foreach ( var recipient in recipients )
+			var creates = new ObjectCreateMsg[batch.Count];
+			var createCount = 0;
+			for ( var i = 0; i < batch.Count; i++ )
 			{
-				networkObject.MarkCreateMessageSent( recipient );
+				var networkObject = batch[i];
+				if ( !networkObject.PreparePendingCreate() ) continue;
+				creates[createCount] = networkObject.GetCreateMessage();
+				batch[createCount++] = networkObject;
+			}
+
+			// A later callback can also invalidate an object already serialized above.
+			var sendCount = 0;
+			for ( var i = 0; i < createCount; i++ )
+			{
+				var networkObject = batch[i];
+				if ( !networkObject.PreparePendingCreate() ) continue;
+				creates[sendCount] = creates[i];
+				batch[sendCount++] = networkObject;
+			}
+
+			if ( sendCount == 0 ) return;
+			if ( sendCount == 1 )
+			{
+				Broadcast( creates[0] );
+			}
+			else
+			{
+				Array.Resize( ref creates, sendCount );
+				Broadcast( new ObjectCreateBatchMsg { CreateMsgs = creates } );
+			}
+
+			var recipients = GetFilteredConnections().ToList();
+			for ( var i = 0; i < sendCount; i++ )
+			{
+				foreach ( var recipient in recipients )
+					batch[i].MarkCreateMessageSent( recipient );
 			}
 		}
-
-		BatchSpawnList.Clear();
+		finally
+		{
+			batch.Clear();
+			ObjectPool<List<NetworkObject>>.Return( batch );
+		}
 	}
 
 	/// <summary>
@@ -223,7 +235,7 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 	internal void NetworkSpawnBroadcast( NetworkObject networkObject )
 	{
 		// We're not supposed to send spawn messages right now.
-		if ( IsSuppressingSpawnMessages || !HasBroadcastRecipients() )
+		if ( IsSuppressingSpawnMessages )
 			return;
 
 		if ( IsBatchNetworkSpawning )
@@ -232,7 +244,10 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 			return;
 		}
 
-		Broadcast( networkObject.GetCreateMessage() );
+		if ( !HasBroadcastRecipients() || !networkObject.CanSerializeCreate() ) return;
+		var create = networkObject.GetCreateMessage();
+		if ( !networkObject.CanSerializeCreate() ) return;
+		Broadcast( create );
 
 		foreach ( var recipient in GetFilteredConnections() )
 		{
@@ -272,7 +287,7 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 	/// <summary>
 	/// Called when the host has provided us with a snapshot for a newly loaded scene.
 	/// </summary>
-	private async Task OnLoadSceneSnapshotMsg( LoadSceneSnapshotMsg msg, Connection connection, Guid msgId )
+	internal async Task OnLoadSceneSnapshotMsg( LoadSceneSnapshotMsg msg, Connection connection, Guid msgId )
 	{
 		if ( !connection.IsHost )
 			return;
@@ -284,10 +299,18 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 		// loading. Mount the final list before the snapshot creates objects that use files in them.
 		// Mount before releasing the old list, so a VPK in both stays mounted.
 		var previousVPKs = MountedVPKs;
-		MountedVPKs = await MountMaps( msg.MountedVPKs );
+		MountedVPKs = MountMaps( msg.MountedVPKs );
 		previousVPKs?.Dispose();
 
-		await SetSnapshotAsync( msg.Snapshot );
+		try
+		{
+			await SetSnapshotAsync( msg.Snapshot );
+		}
+		catch ( OperationCanceledException ) when ( NetworkSystem.IsDisconnecting || NetworkSystem.IsDisconnected )
+		{
+			// Leaving the session cancelled the scene load. There's nothing to acknowledge.
+			return;
+		}
 
 		// Let them know we have now loaded this scene.
 		var loadedMsg = new SceneLoadedMsg { SceneId = msg.SceneId, Id = msg.Id };
@@ -343,7 +366,7 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 	/// <summary>
 	/// Called when the host has told us to load a new scene.
 	/// </summary>
-	private async Task OnLoadSceneMsg( LoadSceneBeginMsg msg, Connection connection, Guid msgId )
+	private void OnLoadSceneMsg( LoadSceneBeginMsg msg, Connection connection, Guid msgId )
 	{
 		if ( !connection.IsHost )
 			return;
@@ -364,7 +387,7 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 		}
 
 		MountedVPKs?.Dispose();
-		MountedVPKs = await MountMaps( msg.MountedVPKs );
+		MountedVPKs = MountMaps( msg.MountedVPKs );
 
 		// Let them know we would like a snapshot now.
 		var loadedMsg = new LoadSceneRequestSnapshotMsg { SceneId = msg.SceneId, Id = msg.Id };
@@ -404,22 +427,49 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 
 	private static List<string> GetMapNames()
 	{
-		return Game.ActiveScene.GetAllComponents<MapInstance>().Select( x => x.MapName ).ToList();
+		return Game.ActiveScene.GetAllComponents<MapInstance>().Select( x => x.LoadedVpkPath ).Where( path => path is not null ).ToList();
 	}
 
 	/// <summary>
-	/// Asynchronously load and mount any VPKs from the provided server response.
+	/// Mount the VPKs from the provided server response.
 	/// </summary>
-	public override async Task MountVPKs( Connection source, MountedVPKsResponse msg )
+	public override Task MountVPKs( Connection source, MountedVPKsResponse msg )
 	{
 		// Mount any vpks early because snapshotted or networked objects can use resources within
 		// This removes it's refcount at the end because the MapInstance should take over
 		MountedVPKs?.Dispose();
-		MountedVPKs = await MountMaps( msg.MountedVPKs );
+		MountedVPKs = MountMaps( msg.MountedVPKs );
+		return Task.CompletedTask;
 	}
 
 	private static readonly GameObject.SerializeOptions _snapshotSerializeOptions = new() { SceneForNetwork = true, SkipNulls = true };
 	private static readonly GameObject.SerializeOptions _handoffSerializeOptions = new() { SceneForNetwork = true, SkipNulls = true, IncludeLocalObjects = true };
+
+	static bool _snapshotWarmed;
+
+	/// <summary>
+	/// The first snapshot a host takes JITs the scene serialization path and fills its reflection caches: ~230 ms with
+	/// a few thousand objects, on the frame the first player joins. Take one that's thrown away while the first scene loads instead.
+	/// </summary>
+	internal void WarmSnapshot()
+	{
+		if ( _snapshotWarmed ) return;
+
+		var scene = Game.ActiveScene;
+		if ( !scene.IsValid() ) return;
+
+		_snapshotWarmed = true;
+
+		try
+		{
+			using var blobs = BlobDataSerializer.Capture();
+			scene.Serialize( _snapshotSerializeOptions ).ToJsonString();
+		}
+		catch ( Exception e )
+		{
+			Log.Warning( e, $"Couldn't serialize the scene for network snapshots: {e.Message}" );
+		}
+	}
 
 	/// <summary>
 	/// A client has joined and wants a snapshot of the world.
@@ -573,43 +623,15 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 	}
 
 	private IDisposable MountedVPKs { get; set; }
-	private async Task<IDisposable> MountMaps( List<string> maps )
+	private static IDisposable MountMaps( List<string> maps )
 	{
-		List<string> vpks = [];
-
-		// Some safety here in-case the input list if null
-		if ( maps is not null )
-		{
-			// Let's see if any are cloud maps and mount those first
-			foreach ( var map in maps )
-			{
-				// Ignore any entries that are null or empty
-				if ( string.IsNullOrEmpty( map ) )
-					continue;
-
-				if ( map.EndsWith( ".vpk" ) )
-				{
-					vpks.Add( map );
-					continue;
-				}
-
-				if ( !Package.TryParseIdentParts( map, out var parts ) )
-					continue;
-
-				var package = await Package.Fetch( map, false );
-				if ( package is null )
-					continue;
-
-				var fs = await package.MountAsync();
-				if ( fs is null ) continue;
-
-				var mapFileName = package.PrimaryAsset;
-				vpks.Add( mapFileName );
-			}
-		}
+		var vpks = (maps ?? [])
+			.Where( path => MapReference.IsAssetPath( path ) && !path.EndsWith( ".scene", StringComparison.OrdinalIgnoreCase ) )
+			.Select( path => Path.ChangeExtension( path, ".vpk" ) )
+			.ToArray();
 
 		foreach ( var vpk in vpks )
-			g_pWorldRendererMgr.MountWorldVPK( Path.GetFileNameWithoutExtension( vpk ), Path.ChangeExtension( vpk, ".vpk" ) );
+			g_pWorldRendererMgr.MountWorldVPK( Path.GetFileNameWithoutExtension( vpk ), vpk );
 
 		return new DisposeAction( () =>
 		{
@@ -623,24 +645,34 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 	/// <summary>
 	/// We have received a snapshot of the world.
 	/// </summary>
-	public override async Task SetSnapshotAsync( SnapshotMsg msg )
+	public override Task SetSnapshotAsync( SnapshotMsg msg ) => SetSnapshotAsync( msg, null );
+
+	internal override async Task SetSnapshotAsync( SnapshotMsg msg, Func<bool> isCurrent )
 	{
+		bool IsStale() => isCurrent?.Invoke() == false;
+
 		ThreadSafe.AssertIsMainThread();
 
 		// Nothing we destroy here is news to anyone
 		using ( SuppressDestroyMessages() )
 		{
-			Game.ActiveScene?.Destroy();
-			Game.ActiveScene = null;
+			var previousScene = Game.ActiveScene;
+			previousScene?.Destroy();
+
+			if ( Game.ActiveScene == previousScene )
+				Game.ActiveScene = null;
 		}
 
-		Game.ActiveScene = new();
-		using var snapshotScope = Game.ActiveScene.LoadingSnapshotScope();
-		Game.ActiveScene.StartLoading();
+		if ( IsStale() )
+			return;
+
+		var scene = Game.ActiveScene = new();
+		using var snapshotScope = scene.LoadingSnapshotScope();
+		var loading = scene.StartLoading( isCurrent );
 
 		Time.Now = (float)msg.Time;
 		Time.NowDouble = msg.Time;
-		Game.ActiveScene.UpdateTimeFromHost( msg.Time );
+		scene.UpdateTimeFromHost( msg.Time );
 
 		var createdNetworkObjects = new List<(GameObject, ObjectCreateMsg)>();
 
@@ -651,7 +683,7 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 			if ( !string.IsNullOrWhiteSpace( msg.SceneData ) )
 			{
 				var sceneData = JsonNode.Parse( msg.SceneData ).AsObject();
-				Game.ActiveScene.Deserialize( sceneData, networkDeserializeOptionsCreate );
+				scene.Deserialize( sceneData, networkDeserializeOptionsCreate );
 			}
 
 			foreach ( var nwo in msg.NetworkObjects )
@@ -674,29 +706,37 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 			}
 		}
 
-		ReadGameObjectSystems( Game.ActiveScene, msg );
+		if ( !IsStale() )
+			ReadGameObjectSystems( scene, msg );
 
 		MountedVPKs?.Dispose();
 		MountedVPKs = null;
 
-		LoadingScreen.Title = null;
+		if ( !IsStale() )
+			LoadingScreen.Title = null;
 
-		// Wait for loading to finish
-		if ( Game.ActiveScene is not null )
-		{
-			await Game.ActiveScene.WaitForLoading();
-		}
+		await loading;
+
+		if ( IsStale() )
+			return;
 
 		ReapplyCreateTables( createdNetworkObjects );
 
-		if ( Game.ActiveScene.IsValid() )
-		{
-			Game.ActiveScene.Signal( GameObjectSystem.Stage.SceneLoaded );
+		if ( IsStale() )
+			return;
 
-			Game.ActiveScene.RunEvent<ISceneStartup>( x => x.OnClientInitialize() );
+		if ( scene.IsValid() )
+		{
+			scene.Signal( GameObjectSystem.Stage.SceneLoaded );
+
+			if ( IsStale() )
+				return;
+
+			scene.RunEvent<ISceneStartup>( x => x.OnClientInitialize() );
 		}
 
-		Game.IsPlaying = true;
+		if ( !IsStale() )
+			Game.IsPlaying = true;
 	}
 
 	private static void ReadGameObjectSystems( Scene scene, SnapshotMsg msg )
@@ -992,6 +1032,7 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 		}
 
 		DeltaSnapshots?.Reset();
+		Input.ResetNetworkInput();
 		UserCommand.Reset();
 	}
 
@@ -1587,7 +1628,7 @@ struct ObjectDestroyDescendantMsg
 [Expose]
 struct ObjectRefreshDescendantMsg
 {
-	public string JsonData { get; set; }
+	public byte[] JsonData { get; set; }
 	public byte[] BlobData { get; set; }
 	public byte[] TableData { get; set; }
 	public byte[] Snapshot { get; set; }
@@ -1602,7 +1643,7 @@ struct ObjectRefreshDescendantMsg
 [Expose]
 struct ObjectRefreshComponentMsg
 {
-	public string JsonData { get; set; }
+	public byte[] JsonData { get; set; }
 	public byte[] BlobData { get; set; }
 	public byte[] TableData { get; set; }
 	public byte[] Snapshot { get; set; }
@@ -1617,7 +1658,7 @@ struct ObjectRefreshComponentMsg
 [Expose]
 struct ObjectRefreshMsg
 {
-	public string JsonData { get; set; }
+	public byte[] JsonData { get; set; }
 	public byte[] BlobData { get; set; }
 	public byte[] TableData { get; set; }
 	public byte[] Snapshot { get; set; }
@@ -1667,7 +1708,7 @@ struct ObjectCreateBatchMsg
 struct ObjectCreateMsg
 {
 	public ushort SnapshotVersion { get; set; }
-	public string JsonData { get; set; }
+	public byte[] JsonData { get; set; }
 	public byte[] BlobData { get; set; }
 	public Transform Transform { get; set; }
 	public Guid Guid { get; set; }

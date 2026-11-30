@@ -13,16 +13,6 @@ internal sealed class LocalPackage : Package
 	public string ContentPath => Project.GetAssetsPath();
 
 	/// <summary>
-	/// The path to this project's code
-	/// </summary>
-	public string CodePath => Project.GetCodePath();
-
-	/// <summary>
-	/// The path to this project's localization files
-	/// </summary>
-	public string LocalizationPath => Project.GetLocalizationPath();
-
-	/// <summary>
 	/// True if this package is shipped with the game - so everyone should have it
 	/// </summary>
 	public bool IsBuiltIn => Project.IsBuiltIn;
@@ -55,7 +45,7 @@ internal sealed class LocalPackage : Package
 
 	internal override IEnumerable<string> EnumerateInstallDependencies()
 	{
-		if ( Project.Config.Type is "game" or "addon" )
+		if ( Project.Config.Type is "game" or "addon" or "mount" )
 		{
 			foreach ( var library in Project.Libraries.Where( x => x.HasCodePath() || x.HasEditorPath() ) )
 			{

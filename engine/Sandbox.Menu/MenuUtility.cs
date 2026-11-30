@@ -158,11 +158,7 @@ public static partial class MenuUtility
 	{
 		if ( !NativeEngine.Sdl.HasClipboardText() ) return null;
 
-		var ptr = NativeEngine.Sdl.GetClipboardText();
-		var text = System.Runtime.InteropServices.Marshal.PtrToStringUTF8( ptr );
-		NativeEngine.Sdl.Free( ptr );
-
-		return text;
+		return NativeEngine.Sdl.GetClipboardText();
 	}
 
 	/// <summary>
@@ -229,7 +225,7 @@ public static partial class MenuUtility
 			//
 			if ( _friendList is null )
 			{
-				_friendList = Steamworks.SteamFriends.GetFriends().Select( x => new Friend( x ) ).ToList();
+				_friendList = Sandbox.SteamApi.SteamFriends.GetFriendIds().Select( id => new Friend( id ) ).ToList();
 			}
 
 			return _friendList;
@@ -454,7 +450,7 @@ public static partial class MenuUtility
 			.Select( x => ulong.TryParse( x, out var id ) ? id : 0 ).Where( x => x != 0 ).Distinct()
 			.Select( x => new Friend( x ) ).ToArray();
 		foreach ( var member in members )
-			Steamworks.SteamFriends.RequestUserInformation( member.Id );
+			Sandbox.SteamApi.SteamFriends.RequestUserInformation( member.Id );
 		return members;
 	}
 
@@ -480,12 +476,11 @@ public static partial class MenuUtility
 	}
 
 	/// <summary>
-	/// Post a review for a package
+	/// Completes without submitting a package review.
 	/// </summary>
+	[Obsolete( "Written package reviews are no longer supported." )]
 	public static Task PostReview( string packageIdent, Sandbox.Services.Review.ReviewScore score, string content, Sandbox.Services.Review.PositiveTags positives, Sandbox.Services.Review.NegativeTags negatives )
-	{
-		return Sandbox.Services.Review.Post( packageIdent, score, content, positives, negatives );
-	}
+		=> Task.CompletedTask;
 
 	/// <summary>
 	/// Post a report for a package
@@ -516,14 +511,12 @@ public static partial class MenuUtility
 		return services.Select( x => new LinkedService( x.Type, x.Id, x.Name, x.Avatar ) ).ToList();
 	}
 
-	public static async Task SetMountState( string name, bool state )
+	/// <summary>
+	/// Mount or unmount a game and save the player's preference outside the editor.
+	/// </summary>
+	public static Task SetMountState( string name, bool state )
 	{
-		await Sandbox.Mounting.Directory.SetMountState( name, state );
-
-		if ( !Application.IsEditor )
-		{
-			Sandbox.Mounting.Directory.SaveConfig();
-		}
+		return Sandbox.Mounting.Directory.SetMountState( name, state, savePreference: !Application.IsEditor );
 	}
 
 	/// <summary>
@@ -554,7 +547,7 @@ public record struct LinkedService( string Service, string Id, string Name, stri
 
 public class StoragePublish
 {
-	Ugc.UgcPublisher item;
+	Storage.Publisher item;
 
 	public ulong ItemId => item?.ItemId ?? 0;
 
@@ -574,14 +567,16 @@ public class StoragePublish
 
 	public async Task Submit()
 	{
-		if ( PublishedFileId != 0 )
+		var preview = Thumbnail?.ToPng();
+		var extension = "png";
+		if ( preview?.Length >= Storage.MaxPreviewBytes )
 		{
-			item = Sandbox.Services.Ugc.OpenItem( PublishedFileId );
+			preview = Storage.EncodePreviewJpeg( Thumbnail ) ?? throw new InvalidOperationException( "Workshop preview exceeds Steam's 1 MiB limit." );
+			extension = "jpg";
 		}
-		else
-		{
-			item = await Sandbox.Services.Ugc.CreateCommunityItem();
-		}
+
+		item = await Storage.OpenPublisherAsync( PublishedFileId )
+			?? throw new InvalidOperationException( "Couldn't create the Workshop item." );
 
 		string _imagePath = null;
 		string _dataPath = null;
@@ -608,10 +603,10 @@ public class StoragePublish
 		}
 
 		// Save thumbnail to a temp file
-		if ( Thumbnail != null )
+		if ( preview != null )
 		{
-			_imagePath = System.IO.Path.GetTempFileName() + ".png";
-			System.IO.File.WriteAllBytes( _imagePath, Thumbnail.ToPng() );
+			_imagePath = System.IO.Path.Combine( System.IO.Path.GetTempPath(), $"{Guid.NewGuid()}.{extension}" );
+			System.IO.File.WriteAllBytes( _imagePath, preview );
 			item.SetPreviewImage( _imagePath );
 		}
 

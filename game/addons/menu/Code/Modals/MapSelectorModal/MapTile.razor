@@ -17,6 +17,10 @@
 
 		<div class="foot">
 			<label class="title">@Title</label>
+			@if ( !string.IsNullOrEmpty( File ) )
+			{
+				<label class="file">@File</label>
+			}
 		</div>
 	</div>
 </root>
@@ -25,6 +29,12 @@
 {
 	[Parameter]
 	public string Title { get; set; }
+
+	/// <summary>
+	/// Its file's name, shown beside the title when that's a display name (E1M1 beside Hangar)
+	/// </summary>
+	[Parameter]
+	public string File { get; set; }
 
 	[Parameter]
 	public Texture Thumbnail { get; set; }
@@ -44,7 +54,29 @@
 	[Parameter]
 	public Action OnView { get; set; }
 
+	/// <summary>
+	/// The Workshop map whose publisher is shown in the tooltip.
+	/// </summary>
+	[Parameter]
+	public Storage.QueryItem WorkshopMap { get; set; }
+
 	Panel ThumbnailPanel = null;
+
+	protected override void OnParametersSet()
+	{
+		if ( WorkshopMap is not null ) UpdatePublisher();
+	}
+
+	[Event( "friend.change" )]
+	void OnFriendChanged( Friend friend )
+	{
+		if ( WorkshopMap?.Owner?.Id.ValueUnsigned == friend.Id ) UpdatePublisher();
+	}
+
+	void UpdatePublisher()
+	{
+		Tooltip = WorkshopMap.OwnerName is { } owner ? $"By {owner}" : null;
+	}
 
 	protected override void OnAfterTreeRender(bool firstTime)
 	{

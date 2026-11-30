@@ -152,7 +152,11 @@ public sealed partial class FourWheelVehicle
 		_visualTravelReady = HasSuspensionState;
 
 		if ( rig.SteeringWheel >= 0 )
-			rig.Move( rig.SteeringWheel, Vector3.Zero, Rotation.FromAxis( SteeringWheelAxis, -_steerPose * SteeringWheelAngle ) );
+		{
+			var axis = SteeringWheelAxis.Normal;
+			if ( axis.LengthSquared > 0f )
+				rig.Move( rig.SteeringWheel, Vector3.Zero, Rotation.FromAxis( axis, -_steerPose * SteeringWheelAngle ) );
+		}
 
 		UpdatePedals();
 		PushPedal( rig, rig.GasPedal, _gasPedal );
@@ -186,8 +190,8 @@ public sealed partial class FourWheelVehicle
 		{
 			if ( driver.IsLocalPlayer )
 			{
-				var forward = LocalAmount( Forward, driver );
-				var back = LocalAmount( Back, driver );
+				var forward = Forward.GetAnalog( driver, Connection.Local );
+				var back = Back.GetAnalog( driver, Connection.Local );
 
 				if ( forward > 0 )
 				{
@@ -226,16 +230,6 @@ public sealed partial class FourWheelVehicle
 	}
 
 	/// <summary>
-	/// How far the local driver's pressing an input, 0 to 1 - a gamepad's trigger part way (<see cref="Player.ActionAmounts"/>).
-	/// </summary>
-	private static float LocalAmount( ClientInput input, Player driver )
-	{
-		if ( !input.IsEnabled || !input.LocalDown() ) return 0f;
-		if ( input.HasKey ) return 1f;
-		return driver.ActionAmounts.TryGetValue( input.Action, out var amount ) ? amount : 1f;
-	}
-
-	/// <summary>
 	/// Swing a pedal forward on its hinge, which runs across the car.
 	/// </summary>
 	private void PushPedal( Rig rig, int bone, float amount )
@@ -261,6 +255,7 @@ public sealed partial class FourWheelVehicle
 		public readonly int[] Wheel = new int[WheelCount];
 		public readonly int[] Steer = new int[WheelCount];
 		public readonly int[] Spin = new int[WheelCount];
+		[SkipHotload] private Vector3[] _axles;
 		public int SteeringWheel;
 		public int GasPedal, BrakePedal, ClutchPedal;
 
@@ -314,7 +309,20 @@ public sealed partial class FourWheelVehicle
 		/// </summary>
 		public Vector3 Axle( int wheel )
 		{
-			var rotation = Rest[Spin[wheel]].Rotation;
+			// A hotloaded rig keeps its bind pose and can rebuild this derived data on demand.
+			if ( _axles is null )
+			{
+				var axles = new Vector3[WheelCount];
+				for ( int i = 0; i < axles.Length; i++ )
+					axles[i] = FindAxle( Rest[Spin[i]].Rotation );
+				_axles = axles;
+			}
+
+			return _axles[wheel];
+		}
+
+		private static Vector3 FindAxle( Rotation rotation )
+		{
 			var axle = new[] { rotation.Forward, rotation.Left, rotation.Up }.MaxBy( a => MathF.Abs( a.y ) );
 			return axle.y < 0 ? -axle : axle;
 		}

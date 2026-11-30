@@ -122,7 +122,7 @@ public abstract partial class Component : BytePack.ISerializer
 
 		if ( node.TryGetPropertyValue( JsonKeys.Snapshot, out var snapshotNode ) && this is INetworkSnapshot sw )
 		{
-			var data = snapshotNode.Deserialize<byte[]>();
+			var data = snapshotNode.ReadAs<byte[]>();
 			var reader = ByteStream.CreateReader( data );
 			sw.ReadSnapshot( ref reader );
 			reader.Dispose();
@@ -275,6 +275,12 @@ public abstract partial class Component : BytePack.ISerializer
 				{
 					prop.SetValue( this, value );
 				}
+			}
+			else if ( prop.Name == nameof( ModelRenderer.BodyGroups )
+				&& prop.MemberInfo.DeclaringType == typeof( ModelRenderer )
+				&& ModelRenderer.IsRoundedBodyGroupMask( node ) )
+			{
+				prop.SetValue( this, ulong.MaxValue );
 			}
 			else
 			{

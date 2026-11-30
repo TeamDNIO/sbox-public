@@ -6,7 +6,7 @@
 /// </summary>
 [Hide]
 [HiddenToolMode]
-[Icon( "📦" )]
+[Icon( "add_box" )]
 [Title( "#spawner.name" )]
 [ClassName( "spawner" )]
 [Group( "#tool.group.building" )]
@@ -23,9 +23,13 @@ public sealed class SpawnerTool : ToolMode
 	/// The local spawner, built from <see cref="SpawnerData"/>.
 	/// </summary>
 	public ISpawner Spawner { get; private set; }
+	private string _appliedSpawnerData;
 
 	private Material _previewMaterial;
 	private Material _previewMaterialInvalid;
+
+	// Other players need the snapped preview position now that the camera can aim between grid points.
+	[Sync] private Transform? SnappedPreview { get; set; }
 
 	/// <summary>
 	/// True while the player is holding reload to rotate the preview.
@@ -49,7 +53,7 @@ public sealed class SpawnerTool : ToolMode
 	public override string ReloadAction => Spawner is not null ? "#spawner.rotate" : null;
 
 	/// <summary>
-	/// Hold snap to steer the aim onto the grid, so placement lands on grid points.
+	/// Lets the player place the preview on the highlighted grid point.
 	/// </summary>
 	public override bool UseSnapGrid => Spawner is not null;
 
@@ -75,7 +79,8 @@ public sealed class SpawnerTool : ToolMode
 	public void SetSpawner( ISpawner payload )
 	{
 		Spawner = payload;
-		SpawnerData = SerializeSpawner( payload );
+		_appliedSpawnerData = SerializeSpawner( payload );
+		SpawnerData = _appliedSpawnerData;
 	}
 
 	/// <summary>
@@ -84,6 +89,8 @@ public sealed class SpawnerTool : ToolMode
 	[Rpc.Host]
 	private void ClearPayload()
 	{
+		if ( !Rpc.Caller.IsHost && Rpc.Caller != Network.Owner ) return;
+
 		SpawnerData = null;
 	}
 
@@ -93,10 +100,16 @@ public sealed class SpawnerTool : ToolMode
 	/// </summary>
 	private void OnPayloadDataChanged()
 	{
-		Spawner = DeserializeSpawner( SpawnerData );
+		var data = SpawnerData;
+		// The host already has the payload it assigned. Received values still need a local spawner.
+		if ( data is null || data != _appliedSpawnerData )
+		{
+			Spawner = DeserializeSpawner( data );
+			_appliedSpawnerData = data;
+		}
 
-		// Only the player holding it sees the loading ring - never the host on someone else's behalf
-		if ( Player?.IsLocalPlayer == true ) CloudLoadTracker.Track( Spawner?.Loading );
+		if ( Player?.IsLocalPlayer == true && Spawner is not PropSpawner { FullIdent: not null } )
+			CloudLoadTracker.Track( Spawner?.Loading );
 	}
 
 	record SpawnerPayload( string Type, string Data, string Metadata );
@@ -110,6 +123,7 @@ public sealed class SpawnerTool : ToolMode
 		var type = spawner switch
 		{
 			PropSpawner => "prop",
+			EntitySpawner { ListedPrefab: not null } => "prefab",
 			EntitySpawner => "entity",
 			MountPrefabSpawner => "mountprefab",
 			MountSpawner => "mount",
@@ -147,8 +161,7 @@ public sealed class SpawnerTool : ToolMode
 
 		if ( Spawner is null )
 		{
-			// The base stops updating the grid once UseSnapGrid goes false, so don't leave it hanging
-			SnapGrid?.Hide();
+			SnappedPreview = null;
 			IsValidState = false;
 			return;
 		}
@@ -162,7 +175,7 @@ public sealed class SpawnerTool : ToolMode
 
 		if ( _isRotating )
 		{
-			var look = Input.AnalogLook with { pitch = 0 };
+			var look = Toolgun.ToolLook with { pitch = 0 };
 
 			if ( _isSnapping )
 			{
@@ -188,13 +201,14 @@ public sealed class SpawnerTool : ToolMode
 			Toolgun.UpdateJoystick( new Angles( look.yaw, look.pitch, 0 ) );
 		}
 
-		var placement = GetPlacementInfo();
-		IsValidState = placement.Hit && Spawner.IsReady;
+		var surface = GetPlacementSurface();
+		IsValidState = surface.HasValue && Spawner.IsReady;
+		SnappedPreview = SnappedSelection.IsValid() ? GetSpawnTransform( surface.Value ) : null;
 
 		if ( IsValidState && Input.Pressed( "attack1" ) )
 		{
-			var transform = GetSpawnTransform( placement );
-			DoSpawn( transform, new Transform( placement.EndPosition, Rotation.LookAt( placement.Normal ) ) );
+			var transform = SnappedPreview ?? GetSpawnTransform( surface.Value );
+			DoSpawn( transform, surface.Value );
 			_rotationOffset = Rotation.Identity;
 			_spinRotation = Rotation.Identity;
 		}
@@ -204,6 +218,7 @@ public sealed class SpawnerTool : ToolMode
 	{
 		base.OnDisabled();
 
+		if ( !IsProxy ) SnappedPreview = null;
 		_isRotating = false;
 		Toolgun?.SetIsUsingJoystick( false );
 	}
@@ -222,36 +237,45 @@ public sealed class SpawnerTool : ToolMode
 
 	private void DrawPreview()
 	{
-		var placement = GetPlacementInfo();
-		if ( !placement.Hit ) return;
+		var transform = SnappedPreview;
+		if ( !transform.HasValue )
+		{
+			var surface = GetPlacementSurface();
+			if ( !surface.HasValue ) return;
 
-		var transform = GetSpawnTransform( placement );
+			transform = GetSpawnTransform( surface.Value );
+		}
 
 		// Use a different material for other players' previews, same as the Duplicator
 		var material = IsProxy
 			? _previewMaterialInvalid
 			: IsValidState ? _previewMaterial : _previewMaterialInvalid;
 
-		Spawner.DrawPreview( transform, material );
+		Spawner.DrawPreview( transform.Value, material );
 	}
 
-	private SceneTraceResult GetPlacementInfo()
+	private Transform? GetPlacementSurface()
 	{
-		return Scene.Trace.Ray( Player.EyeTransform.ForwardRay, 4096 )
+		var snapped = SnappedSelection;
+		if ( snapped.IsValid() ) return snapped.WorldTransform();
+
+		var trace = Scene.Trace.Ray( AimRay, ToolTraceDistance )
 			.IgnoreGameObjectHierarchy( Player.GameObject )
 			.WithoutTags( "player" )
 			.Run();
+
+		return trace.Hit ? new Transform( trace.EndPosition, Rotation.LookAt( trace.Normal ) ) : null;
 	}
 
-	private Transform GetSpawnTransform( SceneTraceResult trace )
+	private Transform GetSpawnTransform( Transform surface )
 	{
-		var up = trace.Normal;
-		var backward = -Player.EyeTransform.Forward;
+		var up = surface.Forward;
+		var backward = -AimRay.Forward;
 		var right = Vector3.Cross( up, backward ).Normal;
 		var forward = Vector3.Cross( right, up ).Normal;
 		var facingAngle = Rotation.LookAt( forward, up );
 
-		var position = trace.EndPosition;
+		var position = surface.Position;
 
 		// Offset by bounds so the object sits on the surface
 		if ( Spawner is not null )
@@ -271,6 +295,8 @@ public sealed class SpawnerTool : ToolMode
 		if ( player is null ) return;
 
 		var spawner = Spawner;
+		if ( spawner is PropSpawner && (!await spawner.Loading || !player.IsValid() || !this.IsValid() || spawner != Spawner) )
+			return;
 
 		var spawnData = new Global.ISpawnEvents.SpawnData
 		{
@@ -284,7 +310,9 @@ public sealed class SpawnerTool : ToolMode
 		if ( spawnData.Cancelled )
 			return;
 
-		var objects = await spawner.Spawn( transform, player );
+		var objects = spawner is PropSpawner prop
+			? await prop.SpawnAt( transform, player )
+			: await spawner.Spawn( transform, player );
 
 		if ( objects is { Count: > 0 } )
 		{

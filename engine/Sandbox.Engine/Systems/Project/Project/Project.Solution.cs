@@ -14,7 +14,7 @@ public sealed partial class Project
 		if ( Config.Type is "game" or "menu" ) return true;
 		if ( Config.Type == "tool" ) return true;
 		if ( Config.Type == "library" ) return true;
-		if ( Config.Type == "addon" ) return true;
+		if ( Config.Type is "addon" or "mount" ) return true;
 
 		return false;
 	}
@@ -100,13 +100,13 @@ public sealed partial class Project
 				if ( Config.Ident != "toolbase" )
 					project.PackageReferences.Add( "local.toolbase" );
 			}
-			else if ( Config.Type is "game" or "menu" or "library" or "addon" )
+			else if ( Config.Type is "game" or "menu" or "library" or "addon" or "mount" )
 			{
 				project.AddAspComponentsGlobalUsing();
 				project.AddGameNamespaceGlobalStatic();
 			}
 
-			if ( Config.Type is "game" or "addon" )
+			if ( Config.Type is "game" or "addon" or "mount" )
 			{
 				AddLibrariesToProject( project );
 			}
@@ -117,12 +117,14 @@ public sealed partial class Project
 			}
 		}
 
-		if ( Config.Type is "game" or "menu" or "library" or "addon" )
+		ProjectInfo editorProject = null;
+
+		if ( Config.Type is "game" or "menu" or "library" or "addon" or "mount" )
 		{
 			//
 			// Editor project
 			//
-			var editorProject = AddEditorProjectFrom( projectName, generator );
+			editorProject = AddEditorProjectFrom( projectName, generator );
 			if ( editorProject is not null )
 			{
 				editorProject.Folder = projectFolder;
@@ -131,21 +133,21 @@ public sealed partial class Project
 				if ( project is not null )
 					editorProject.PackageReferences.Add( project.Name );
 			}
+		}
 
-			//
-			// Unit test project
-			//
-			var testProject = AddUnitTestProjectFrom( projectName, generator );
-			if ( testProject is not null )
-			{
-				testProject.Folder = projectFolder;
+		//
+		// Unit test project, for tools too
+		//
+		var testProject = AddUnitTestProjectFrom( projectName, generator );
+		if ( testProject is not null )
+		{
+			testProject.Folder = projectFolder;
 
-				if ( project is not null )
-					testProject.PackageReferences.Add( project.Name );
+			if ( project is not null )
+				testProject.PackageReferences.Add( project.Name );
 
-				if ( editorProject is not null )
-					testProject.PackageReferences.Add( editorProject.Name );
-			}
+			if ( editorProject is not null )
+				testProject.PackageReferences.Add( editorProject.Name );
 		}
 	}
 
@@ -262,7 +264,7 @@ public sealed partial class Project
 			project.References.Add( $"{reference}.dll" );
 		}
 
-		if ( Config.Type is "game" or "addon" )
+		if ( Config.Type is "game" or "addon" or "mount" )
 		{
 			// editor libraries
 			foreach ( var library in Libraries.Where( x => x.HasEditorPath() ) )

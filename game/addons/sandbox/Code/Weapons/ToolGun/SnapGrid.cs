@@ -34,7 +34,9 @@ public sealed partial class SnapGrid
 
 		public void WriteSurface( List<Vertex> vertices )
 		{
-			Bounds = BBox.FromPoints( vertices.Select( v => v.Position ) );
+			var bounds = vertices.Count > 0 ? new BBox( vertices[0].Position, vertices[0].Position ) : default;
+			foreach ( var v in vertices ) bounds = bounds.AddPoint( v.Position );
+			Bounds = bounds;
 			Init( Graphics.PrimitiveType.Triangles );
 			AddVertex( System.Runtime.InteropServices.CollectionsMarshal.AsSpan( vertices ) );
 		}
@@ -80,8 +82,6 @@ public sealed partial class SnapGrid
 	private Vector2 _cachedHalfExtents;
 	private GameObject _cachedObject;
 	private bool _hasPlane;
-	private Vertex[] _snapVertices;
-	private uint[] _snapIndices;
 
 	/// <summary>
 	/// The snapped world-space position of the highlighted corner

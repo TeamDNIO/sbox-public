@@ -1,5 +1,4 @@
 using System.Numerics;
-using System.Runtime.CompilerServices;
 
 namespace Nav;
 
@@ -10,9 +9,7 @@ public sealed partial class NavQuery
 	internal static bool LinkEnds( MeshState s, PolyRef link, uint from, uint to, out Vector3 entry, out Vector3 exit )
 	{
 		entry = exit = default;
-		int id = link.Link;
-		if ( (uint)id >= (uint)s.Links.Length ) return false;
-		ref readonly var found = ref s.Links[id];
+		ref readonly var found = ref s.LinkAt( link.Link );
 		if ( found.Serial != link.Serial || !found.Connected ) return false;
 
 		if ( (from == PolyRef.NoId || from == found.StartPoly) && (to == PolyRef.NoId || to == found.EndPoly) )
@@ -84,13 +81,11 @@ public sealed partial class NavQuery
 		return count >= corners.Length || enters.IsNone;
 	}
 
-	/// <summary>
-	/// String-pulls a corridor into corners. The corridor is pulled in stretches that end at a link's
-	/// entry and start again at its exit: a link has no width, and a vertical one would vanish from a
-	/// funnel on the ground plane. When part of the corridor has gone stale the corners end on the last
-	/// good polygon. entered may be empty; otherwise it gets, per corner, the polygon or link the path
-	/// goes into there, none at the end.
-	/// </summary>
+	// String-pulls a corridor into corners. The corridor is pulled in stretches that end at a link's
+	// entry and start again at its exit: a link has no width, and a vertical one would vanish from a
+	// funnel on the ground plane. When part of the corridor has gone stale the corners end on the last
+	// good polygon. entered may be empty; otherwise it gets, per corner, the polygon or link the path
+	// goes into there, none at the end.
 	internal int Funnel( MeshState s, ReadOnlySpan<PolyRef> path, Vector3 from, Vector3 to, Span<Vector3> corners, Span<PolyRef> entered, bool stopAtLink )
 	{
 		int count = 0, first = 0;

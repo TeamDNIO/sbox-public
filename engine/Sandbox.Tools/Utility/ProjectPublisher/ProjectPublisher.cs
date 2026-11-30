@@ -52,16 +52,13 @@ public partial class ProjectPublisher
 		if ( asset.Publishing is null )
 			return null;
 
-		// We don't have a better way right now. In the future we'll allow them to define which
-		// code to include and whatever.
-		var context = asset.Publishing.BuildPublishContext();
-		var fakeProject = asset.Publishing.CreateTemporaryProject( context.IncludeCode ? Project.Current?.RootDirectory : null );
+		var fakeProject = asset.Publishing.CreateTemporaryProject();
 
 		var p = new ProjectPublisher( fakeProject );
 		// p.Manifest.IncludeSourceFiles = asset.Publishing.ProjectConfig.IncludeSourceFiles;
 		p.Manifest.IncludeSourceFiles = false; // tony: Disabled this until we implement it in a better way
 		p.SetMetaFromAsset( asset );
-		await p.Manifest.BuildFrom( asset, fakeProject );
+		await p.Manifest.BuildFrom( asset );
 
 		// include thumbnail!
 		var thumb = await asset.RenderThumb();
@@ -79,8 +76,16 @@ public partial class ProjectPublisher
 		return p;
 	}
 
+	/// <summary>
+	/// Return true if we're not opposed to publishing this project
+	/// </summary>
+	public static bool CanPublish( Project project ) => project.Config.Type != "mount";
+
 	public static async Task<ProjectPublisher> FromProject( Project project, bool previewOnly = false, CancellationToken cancel = default )
 	{
+		if ( !CanPublish( project ) )
+			throw new InvalidOperationException( "Mount projects ship with the game and can't be published." );
+
 		// library
 		if ( project.IsSourcePublish() )
 		{
@@ -173,7 +178,7 @@ public partial class ProjectPublisher
 	ProjectPublisher( Project project )
 	{
 		Project = project;
-		Manifest = new PackageManifest();
+		Manifest = new PackageManifest { WorkshopOnly = IsWorkshopOnly };
 
 		//
 		// Copy stored metadata over
@@ -206,13 +211,19 @@ public partial class ProjectPublisher
 	void FinishAddingFiles()
 	{
 		Meta["CodePackageReferences"] = Manifest.CodePackageReferences.ToArray();
+
+		if ( WorkshopType == "map" )
+			Meta.Remove( "PackageReferences" );
 	}
 
 	/// <summary>
-	/// Projects with the whitelist disabled are standalone only and can't be published
+	/// Mount projects and projects with the whitelist disabled (standalone only) can't be published
 	/// </summary>
 	void ThrowIfWhitelistDisabled()
 	{
+		if ( !CanPublish( Project ) )
+			throw new InvalidOperationException( "Mount projects ship with the game and can't be published." );
+
 		if ( Project.Config.IsStandaloneOnly )
 			throw new InvalidOperationException( $"This project has the whitelist disabled (Disable Whitelist in Project Settings > Game Exporting), so it can't be published to {Global.BackendTitle}." );
 	}
@@ -679,7 +690,7 @@ public partial class ProjectPublisher
 		}
 	}
 
-	void PromptLegalAgreement( ulong id )
+	internal static void PromptLegalAgreement( ulong id )
 	{
 		var popup = new PopupDialogWidget( "paid" );
 
@@ -695,7 +706,7 @@ public partial class ProjectPublisher
 		{
 			Clicked = () =>
 			{
-				EditorUtility.OpenFolder( $"https://steamcommunity.com/sharedfiles/filedetails/?id={id}" );
+				EditorUtility.OpenFolder( Storage.GetWorkshopUrl( id ) );
 				popup.Destroy();
 			}
 		} );

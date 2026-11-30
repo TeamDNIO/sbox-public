@@ -4,8 +4,8 @@ native enum SceneSystemRenderTargetSize_t as NativeEngine.SceneSystemRenderTarge
 native enum SceneSystemWellKnownMaterialObjectID_t as NativeEngine.SceneSystemWellKnownMaterialObjectID;
 native enum SceneSystemWellKnownTextureObjectID_t as NativeEngine.SceneSystemWellKnownTextureObjectID;
 
-native struct SceneVolumetricFogVolume_t is NativeEngine.SceneVolumetricFogVolume;
-native struct SceneSystemTimestampEventData_t is NativeEngine.GpuTimestampEventData;
+native struct SceneVolumetricFogVolume_t as NativeEngine.SceneVolumetricFogVolume;
+native struct SceneSystemTimestampEventData_t as NativeEngine.GpuTimestampEventData;
 
 native enum SceneSystemGPUProfilerMode_t as NativeEngine.SceneSystemGPUProfilerMode;
 
@@ -274,6 +274,20 @@ native accessor g_pSceneSystem as NativeEngine.CSceneSystem
 
 		*data = *pEvent;
 		return pEvent->m_sName.Get();
+	}
+
+	// The same without copying the name, which stays valid until the next snapshot refresh
+	inline void* GetGpuTimestampEventName( int index, out GpuTimestampEventData data )
+	{
+		const auto *pEvent = g_pSceneSystem->GetTimestampEvent( index );
+		if ( !pEvent )
+		{
+			*data = {};
+			return nullptr;
+		}
+
+		*data = *pEvent;
+		return (void*)pEvent->m_sName.Get();
 	}
 
 	// begin returns a scope handle to pass to end

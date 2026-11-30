@@ -34,53 +34,43 @@ public partial class Panel
 			return;
 
 
-		foreach ( var methodDesc in typeDescription.Members.OfType<MethodDescription>() )
+		foreach ( var methodDesc in typeDescription.Methods )
 		{
 			if ( methodDesc.IsStatic ) continue;
 
-			var pea = methodDesc.Attributes.OfType<PanelEventAttribute>().FirstOrDefault();
+			var pea = methodDesc.GetCustomAttribute<PanelEventAttribute>();
 			if ( pea == null ) continue;
 
-			var method = methodDesc.MemberInfo as MethodInfo;
-			var event_name = methodDesc.Name.ToLower();
+			AddMethodEventListener( methodDesc, pea );
+		}
+	}
 
-			var args = method.GetParameters(); // todo cache
-			var ret = method.ReturnParameter;
+	// Separate so the listener closures are only allocated for event methods, not for every method we look at
+	void AddMethodEventListener( MethodDescription methodDesc, PanelEventAttribute pea )
+	{
+		var method = methodDesc.MemberInfo as MethodInfo;
+		var event_name = methodDesc.Name.ToLower();
 
-			if ( event_name.EndsWith( "event" ) ) event_name = event_name[..^5];
-			if ( pea != null && pea.Name != null ) event_name = pea.Name.ToLower();
+		var args = method.GetParameters(); // todo cache
 
-			if ( args.Length == 1 )
+		if ( event_name.EndsWith( "event" ) ) event_name = event_name[..^5];
+		if ( pea.Name != null ) event_name = pea.Name.ToLower();
+
+		if ( args.Length == 1 )
+		{
+			var argType = args[0].ParameterType;
+			var argcache = new object[1];
+
+			if ( argType == typeof( PanelEvent ) )
 			{
-				var argType = args[0].ParameterType;
-				var argcache = new object[1];
-
-				if ( argType == typeof( PanelEvent ) )
-				{
-					AddAutomaticEventListener( event_name, ( x ) => { argcache[0] = x; method.Invoke( this, argcache ); } );
-				}
-				else
-				{
-					AddAutomaticEventListener( event_name, ( x ) =>
-					{
-						argcache[0] = Convert.ChangeType( x.Value, argType );
-						var response = method.Invoke( this, argcache );
-
-						// If the response is a bool, and false, stop propogation
-						if ( response != null && response is bool bReturnedValue )
-						{
-							x.Propagate = x.Propagate && bReturnedValue;
-						}
-
-					} );
-
-				}
+				AddAutomaticEventListener( event_name, ( x ) => { argcache[0] = x; method.Invoke( this, argcache ); } );
 			}
-			else if ( args.Length == 0 )
+			else
 			{
 				AddAutomaticEventListener( event_name, ( x ) =>
 				{
-					var response = method.Invoke( this, null );
+					argcache[0] = Convert.ChangeType( x.Value, argType );
+					var response = method.Invoke( this, argcache );
 
 					// If the response is a bool, and false, stop propogation
 					if ( response != null && response is bool bReturnedValue )
@@ -89,11 +79,26 @@ public partial class Panel
 					}
 
 				} );
+
 			}
-			else
+		}
+		else if ( args.Length == 0 )
+		{
+			AddAutomaticEventListener( event_name, ( x ) =>
 			{
-				Log.Warning( $"PanelEvent {method} - couldn't set up (too many arguments)" );
-			}
+				var response = method.Invoke( this, null );
+
+				// If the response is a bool, and false, stop propogation
+				if ( response != null && response is bool bReturnedValue )
+				{
+					x.Propagate = x.Propagate && bReturnedValue;
+				}
+
+			} );
+		}
+		else
+		{
+			Log.Warning( $"PanelEvent {method} - couldn't set up (too many arguments)" );
 		}
 	}
 
@@ -160,7 +165,7 @@ public partial class Panel
 
 			try
 			{
-				OnEvent( e );
+				DispatchEventImmediate( e );
 			}
 			catch ( System.Exception ex )
 			{
@@ -208,7 +213,11 @@ public partial class Panel
 	/// Run an event through the panel right now instead of queueing it. For events that need
 	/// an answer before returning - a hovering drag asking whether it'd be accepted.
 	/// </summary>
-	internal void DispatchEventImmediate( PanelEvent evnt ) => OnEvent( evnt );
+	internal void DispatchEventImmediate( PanelEvent evnt )
+	{
+		using var cpu = Profiler.ScopesActive ? ProfileCallbackScopes.ForType( ProfileScopeType, "OnEvent" ).Start() : default;
+		OnEvent( evnt );
+	}
 
 	/// <summary>
 	/// Called when various <see cref="PanelEvent"/>s happen. Handles event listeners and many standard events by default.
@@ -224,11 +233,6 @@ public partial class Panel
 			{
 				NativeEngine.Sdl.SetClipboardText( text );
 			}
-		}
-
-		if ( e is PasteEvent paste )
-		{
-			OnPaste( paste.ClipboardValue );
 		}
 
 		if ( e is MousePanelEvent mpe )
@@ -286,10 +290,21 @@ public partial class Panel
 			}
 		}
 
+		if ( e.Propagate && e is PasteEvent paste )
+		{
+			OnPaste( paste );
+		}
+
 		if ( !e.Propagate ) return;
 
-		Parent?.OnEvent( e );
+		Parent?.DispatchEventImmediate( e );
 	}
+
+	/// <summary>
+	/// Handles a clipboard paste after local event listeners run. Call
+	/// <see cref="PanelEvent.StopPropagation"/> to consume it.
+	/// </summary>
+	protected virtual void OnPaste( PasteEvent e ) { }
 
 	/// <summary>
 	/// Called when the player releases their left mouse button (Mouse 1) while hovering this panel.

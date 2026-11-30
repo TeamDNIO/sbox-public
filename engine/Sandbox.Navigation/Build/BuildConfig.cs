@@ -1,14 +1,11 @@
 namespace Nav.Build;
 
-/// <summary>
-/// The settings of one navmesh in cells, as the build stages use them.
-/// </summary>
+// The settings of one navmesh in cells, as the build stages use them.
 internal struct BuildConfig
 {
 	public const int MaxSpanHeight = 0xFFFF;
 	public const int NotConnected = 63;
 	public const int VertsPerPoly = Poly.MaxVerts;
-	public const int MaxPolys = PolyRef.MaxPolys;
 
 	// The builder's polygons use the tile's encoding: NoIndex for no vertex and for a wall, BorderEdge
 	// plus the side for an edge on the tile border, sides as in Poly.
@@ -53,9 +50,7 @@ internal struct BuildConfig
 	public static int HeightCells( in NavSettings settings ) => Math.Max( CeilToCells( settings.AgentHeight / settings.CellHeight ), 3 );
 	public static int ClimbCells( in NavSettings settings ) => FloorToCells( settings.AgentClimb / settings.CellHeight );
 
-	/// <summary>
-	/// Where the field of a tile sits in the world: the tile and its border. MinZ is for the build to set.
-	/// </summary>
+	// Where the field of a tile sits in the world: the tile and its border. MinZ is for the build to set.
 	public readonly FieldFrame Frame( int tileX, int tileY ) => new()
 	{
 		MinX = (float)(((long)tileX * TileSize - Border) * (double)CellSize),

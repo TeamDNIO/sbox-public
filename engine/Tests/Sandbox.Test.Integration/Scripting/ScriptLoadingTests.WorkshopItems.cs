@@ -13,46 +13,39 @@ public partial class ScriptLoadingTests
 	/// Package downloads and network requirements share one installed item until the final owner releases it.
 	/// </summary>
 	[TestMethod]
-	public void WorkshopMountsSharePackageFilesAndPreserveCodeOnlyViews()
+	public void WorkshopMountsSharePackageFilesUntilLastRelease()
 	{
-		var folder = CreateWorkshopContent( "map" );
+		var folder = CreateWorkshopContent( "addon" );
 		WorkshopFileSystem first = null;
 		BaseFileSystem packageFiles = null;
-		WorkshopFileSystem code = null;
 		try
 		{
 			AsyncPump.RunSynchronously( async () =>
 			{
 				first = await WorkshopFileSystem.OpenInstalledAsync( 4321, folder, default );
-				var package = new RemotePackage { Org = new Package.Organization { Ident = "test" }, Ident = "workshop-map", TypeName = "map", Version = new PackageRevision { Meta = "{\"WorkshopId\":4321}" } };
+				var package = new RemotePackage { Org = new Package.Organization { Ident = "test" }, Ident = "workshop-addon", TypeName = "addon", Version = new PackageRevision { Meta = "{\"WorkshopId\":4321}" } };
 				packageFiles = await package.Download();
-				code = await WorkshopFileSystem.OpenInstalledAsync( 4321, folder, default, codeOnly: true );
 			} );
 
 			Assert.IsInstanceOfType<WorkshopFileSystem>( packageFiles );
 			Assert.IsTrue( packageFiles.FileExists( "content.txt" ) );
-			Assert.IsTrue( code.FileExists( ".bin/package.cll" ) );
-			Assert.IsFalse( code.FileExists( "content.txt" ) );
 			Assert.IsFalse( packageFiles.FileExists( ".bin/unsafe.dll" ) );
 			first.Dispose();
 			Assert.IsTrue( WorkshopFileSystem.IsInUse( 4321 ) );
 			Assert.AreEqual( "content", packageFiles.ReadAllText( "content.txt" ) );
 			packageFiles.Dispose();
-			Assert.IsTrue( WorkshopFileSystem.IsInUse( 4321 ) );
-			code.Dispose();
 			Assert.IsFalse( WorkshopFileSystem.IsInUse( 4321 ) );
 		}
 		finally
 		{
 			first?.Dispose();
 			packageFiles?.Dispose();
-			code?.Dispose();
 			Directory.Delete( folder, true );
 		}
 	}
 
 	/// <summary>
-	/// A map package registers its Workshop ID instead of becoming a server package requirement.
+	/// Loading a map registers its item ID in the Workshop table.
 	/// </summary>
 	[TestMethod]
 	public void WorkshopMapUsesItemTable()
@@ -69,14 +62,57 @@ public partial class ScriptLoadingTests
 			context.FileMount = mounted;
 			AsyncPump.RunSynchronously( async () =>
 			{
-				using var installed = await WorkshopFileSystem.OpenInstalledAsync( 4321, folder, default );
-				var package = new RemotePackage { Org = new Package.Organization { Ident = "test" }, Ident = "workshop-map", TypeName = "map", Version = new PackageRevision { Meta = "{\"WorkshopId\":4321}" } };
-				Assert.IsNotNull( await package.MountAsync() );
-				Assert.IsTrue( package.IsMounted() );
-				Assert.AreEqual( Workshop.ItemType.Map, items.StringTable.Entries["4321"].Read<WorkshopItems.ItemInfo>().Type );
+				Assert.IsNotNull( await items.LoadAsync( 4321, "map" ) );
+				Assert.IsNotNull( items.Get( 4321 ) );
+				Assert.AreEqual( "map", items.StringTable.Entries["4321"].Read<WorkshopItems.ItemInfo>().TypeName );
 				items.RemoveRequirement( 4321 );
 				Assert.AreEqual( 0, items.StringTable.Entries.Count );
 			} );
+		}
+		finally
+		{
+			items.Clear();
+			context.FileMount = files;
+			mounted.Dispose();
+			WorkshopItems.Current = previousItems;
+			Networking.System = previousSystem;
+			Directory.Delete( folder, true );
+		}
+	}
+
+	/// <summary>
+	/// A map published before items shipped a metadata.json is known by its Steam metadata, and loads as a map. With
+	/// neither it's still turned down.
+	/// </summary>
+	[TestMethod]
+	[DataRow( true )]
+	[DataRow( false )]
+	public void WorkshopMapWithoutMetadataFileUsesSteamMetadata( bool hasSteamMetadata )
+	{
+		var folder = Directory.CreateTempSubdirectory( "sbox-workshop-old-map-" ).FullName;
+		File.WriteAllText( Path.Combine( folder, "content.txt" ), "old map" );
+		var steamMetadata = hasSteamMetadata
+			? Json.Serialize( new WorkshopItemMetaData { Title = "Old map", PackageIdent = "test.old-map", TypeName = "map", Meta = "{\"PrimaryAsset\":\"maps/old.vmap\"}", ApiVersion = 1 } )
+			: null;
+		var previousItems = WorkshopItems.Current;
+		var previousSystem = Networking.System;
+		var mounted = new AggregateFileSystem();
+		var items = new WorkshopItems( ( id, token ) => WorkshopFileSystem.OpenInstalledAsync( id, folder, token, itemMetadata: steamMetadata ) );
+		try
+		{
+			Networking.System = null;
+			WorkshopItems.Current = items;
+			context.FileMount = mounted;
+			WorkshopFileSystem content = null;
+			AsyncPump.RunSynchronously( async () => content = await items.LoadAsync( 4322, "map" ) );
+
+			Assert.AreEqual( hasSteamMetadata, content is not null );
+			if ( hasSteamMetadata )
+			{
+				Assert.AreEqual( "Old map", content.Title );
+				Assert.AreEqual( "{\"PrimaryAsset\":\"maps/old.vmap\"}", content.Metadata.Value.Meta );
+				Assert.AreEqual( "old map", mounted.ReadAllText( "content.txt" ) );
+			}
 		}
 		finally
 		{
@@ -95,7 +131,6 @@ public partial class ScriptLoadingTests
 		File.WriteAllText( Path.Combine( folder, "metadata.json" ), Json.Serialize( new WorkshopItemMetaData { Title = "Test content", TypeName = type, Meta = "{}" } ) );
 		File.WriteAllText( Path.Combine( folder, "content.txt" ), "content" );
 		Directory.CreateDirectory( Path.Combine( folder, ".bin" ) );
-		File.WriteAllText( Path.Combine( folder, ".bin", "package.cll" ), "code archive" );
 		File.WriteAllText( Path.Combine( folder, ".bin", "unsafe.dll" ), "not an assembly" );
 		return folder;
 	}
@@ -144,12 +179,12 @@ public partial class ScriptLoadingTests
 			{
 				if ( host )
 				{
-					Assert.IsNotNull( await addons.LoadAsync( 1234, Workshop.ItemType.Addon ) );
-					Assert.IsNotNull( await addons.LoadAsync( 1234, Workshop.ItemType.Addon ) );
+					Assert.IsNotNull( await addons.LoadAsync( 1234, "addon" ) );
+					Assert.IsNotNull( await addons.LoadAsync( 1234, "addon" ) );
 				}
 				else
 				{
-					addons.StringTable.Set( "1234", new WorkshopItems.ItemInfo { Id = 1234, Type = Workshop.ItemType.Addon } );
+					addons.StringTable.Set( "1234", new WorkshopItems.ItemInfo { Id = 1234, TypeName = "addon" } );
 					Assert.IsTrue( await addons.InstallAllAsync() );
 					Assert.IsTrue( addons.HasPending );
 					await addons.LoadResourcesAsync();
@@ -161,7 +196,7 @@ public partial class ScriptLoadingTests
 					}
 					else
 					{
-						addons.StringTable.Set( "1234", new WorkshopItems.ItemInfo { Id = 1234, Type = Workshop.ItemType.Addon, ResourcesReady = true } );
+						addons.StringTable.Set( "1234", new WorkshopItems.ItemInfo { Id = 1234, TypeName = "addon", ResourcesReady = true } );
 						await addons.LoadResourcesAsync();
 					}
 					Assert.IsTrue( await addons.InstallAllAsync() );
@@ -215,14 +250,14 @@ public partial class ScriptLoadingTests
 		{
 			AsyncPump.RunSynchronously( async () =>
 			{
-				Assert.IsNull( await addons.LoadAsync( 1234, Workshop.ItemType.Addon ) );
+				Assert.IsNull( await addons.LoadAsync( 1234, "addon" ) );
 				Assert.AreEqual( 0, addons.StringTable.Entries.Count );
 
-				addons.StringTable.Set( "1234", new WorkshopItems.ItemInfo { Id = 1234, Type = Workshop.ItemType.Addon, ResourcesReady = true } );
+				addons.StringTable.Set( "1234", new WorkshopItems.ItemInfo { Id = 1234, TypeName = "addon", ResourcesReady = true } );
 				Assert.IsFalse( await addons.InstallAllAsync() );
 				Assert.IsTrue( addons.HasFailures );
 
-				var loading = pending.LoadAsync( 5678, Workshop.ItemType.Addon );
+				var loading = pending.LoadAsync( 5678, "addon" );
 				Assert.IsTrue( pending.HasPending );
 				pending.Clear();
 				try

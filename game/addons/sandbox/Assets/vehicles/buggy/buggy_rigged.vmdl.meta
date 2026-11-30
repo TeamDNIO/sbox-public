@@ -6,16 +6,14 @@
       "Title": "Buggy Rigged",
       "Type": "model",
       "Org": "local",
+      "OrgTitle": null,
       "Ident": "buggy_rigged",
       "Schema": 0,
       "IncludeSourceFiles": false,
       "Resources": null,
       "PublishUsedAssetsOnly": false,
       "PackageReferences": null,
-      "EditorReferences": [
-        "facepunch.beer_keg_a1#429474",
-        "facepunch.carseat#143559"
-      ],
+      "EditorReferences": [],
       "Mounts": null,
       "IsStandaloneOnly": false,
       "AI": {

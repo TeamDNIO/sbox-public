@@ -2,6 +2,34 @@ $ui-menu-blur: 6px;
 $ui-menu-radius: 5px;
 $ui-menu-control-height: 30px;
 $ui-menu-tab-height: 32px;
+$ui-menu-title-height: 51px;
+
+// Floating tool windows use the same body, header and spacing as the spawn menu.
+@mixin ui-menu-window
+{
+	flex-direction: column;
+	overflow: hidden;
+	border-radius: 8px;
+	background-color: $ui-menu-body;
+	backdrop-filter: blur( $ui-menu-blur );
+	font-family: $body-font;
+	font-size: $ui-settings-font;
+	color: $ui-text;
+}
+
+@mixin ui-menu-window-header
+{
+	align-items: center;
+	flex-shrink: 0;
+	height: $ui-menu-title-height;
+	padding: 0 $spawn-menu-content-inset;
+	gap: 8px;
+	background-color: $ui-catalog-surface;
+	border-bottom: 1px solid $ui-separator;
+	font-size: 20px;
+	font-weight: 600;
+	color: $ui-text-strong;
+}
 
 @mixin ui-control-surface
 {
@@ -9,12 +37,153 @@ $ui-menu-tab-height: 32px;
 	background-color: $ui-control-bg;
 }
 
+@mixin ui-menu-control
+{
+	@include ui-control-surface;
+	height: $ui-menu-control-height;
+	border-radius: $ui-menu-radius;
+}
+
+// Clickable fields in property sheets and the object inspector.
+@mixin ui-inspector-field
+{
+	@include ui-control-surface;
+	@include ui-focus-ring;
+	align-items: center;
+	flex-grow: 1;
+	flex-shrink: 1;
+	min-width: 0;
+	height: 34px;
+	padding: 4px 10px;
+	gap: 9px;
+	border: 1px solid $ui-control-border;
+	border-radius: $ui-menu-radius;
+	font-family: $body-font;
+	font-size: $ui-settings-font;
+	font-weight: 500;
+	color: $ui-text;
+	cursor: pointer;
+
+	> .preview
+	{
+		width: 22px;
+		height: 22px;
+	}
+
+	&:hover, &.capturing
+	{
+		filter: brightness( 1 );
+		background-color: $ui-blue-soft;
+		border-color: $ui-control-border-hover;
+	}
+
+	&:hover
+	{
+		sound-in: ui.hover;
+	}
+
+	&:active
+	{
+		transform: none;
+		border-color: $ui-blue;
+		sound-in: ui.select;
+	}
+}
+
+@mixin ui-switch
+{
+	pointer-events: all;
+
+	> .switch-frame
+	{
+		width: 34px;
+		height: 20px;
+		padding: 2px;
+		border-radius: 10px;
+		background-color: $ui-check-bg;
+		border: 1px solid $ui-control-border;
+		transition: background-color 0s;
+		pointer-events: none;
+
+		> .switch-inner
+		{
+			background-color: white;
+			box-shadow: 0 1px 2px rgba( 0, 0, 0, 0.2 );
+			transition: margin-left 0s, background-color 0s;
+		}
+	}
+
+	&:hover
+	{
+		filter: brightness( 1.25 );
+		sound-in: ui.hover;
+	}
+
+	&.active > .switch-frame
+	{
+		justify-content: flex-end;
+		background-color: $ui-blue;
+		border-color: $ui-blue;
+
+		> .switch-inner
+		{
+			margin-left: 0;
+		}
+	}
+}
+
+// Keep the draggable track and editable number visible in narrow tool panels.
+@mixin ui-property-slider
+{
+	min-width: 0;
+	min-height: 26px;
+	padding: 0;
+	gap: 4px;
+	background-color: transparent;
+
+	> .prefix-chip
+	{
+		display: none;
+	}
+
+	> .inner > .track
+	{
+		height: 4px;
+		background-color: $ui-slider-track;
+
+		> .track-active
+		{
+			background-color: $ui-blue;
+		}
+	}
+
+	> .entry
+	{
+		width: 48px;
+
+		> numberentry
+		{
+			@include ui-number-entry;
+			height: 24px;
+			border-radius: $ui-menu-radius;
+			background-color: $ui-input-bg;
+			color: $ui-text-strong;
+
+			> .content-label
+			{
+				padding: 0;
+				text-align: center;
+			}
+		}
+	}
+}
+
 @mixin ui-menu-segments
 {
 	border-radius: $ui-menu-radius;
 	overflow: hidden;
 
-	.segment
+	> .button
 	{
 		color: $ui-text-label;
 		font-weight: 600;
@@ -56,23 +225,51 @@ $ui-menu-tab-height: 32px;
 	{
 		width: auto;
 		height: auto;
-		font-family: $ui-icon-outlined;
 		font-size: 16px;
 		font-weight: 400;
 		pointer-events: none;
 	}
 }
 
-@mixin ui-wrapped-tab-bar
+@mixin ui-menu-tab-panel
 {
-	flex-direction: row;
-	flex-wrap: wrap;
-	flex-shrink: 0;
-	gap: 4px;
-	padding: 8px;
-	background-color: $ui-catalog-surface;
+	border-radius: 8px;
+	backdrop-filter: blur( $ui-menu-blur );
 
-	> .tab { @include ui-tab-button; }
+	> .tabbar
+	{
+		align-items: center;
+		height: 49px;
+		padding: 0 8px;
+		gap: 4px;
+		background-color: $ui-catalog-surface;
+		border-bottom: 1px solid $ui-separator;
+		border-radius: 8px 8px 0 0;
+
+		> .tab
+		{
+			@include ui-tab-button;
+		}
+
+		> .button
+		{
+			@include ui-header-button;
+			width: $ui-menu-tab-height;
+			pointer-events: all;
+
+			> .icon
+			{
+				font-size: 18px;
+				pointer-events: none;
+			}
+		}
+	}
+
+	> .tab-body
+	{
+		overflow: hidden;
+		border-radius: 0 0 8px 8px;
+	}
 }
 
 @mixin ui-sidebar
@@ -102,23 +299,4 @@ $ui-menu-tab-height: 32px;
 	font-size: 13px;
 	font-weight: 600;
 	white-space: normal;
-}
-
-@mixin ui-section-band
-{
-	background-color: rgba( $ui-text-strong, 0.06 );
-	border-bottom: 1px solid $ui-separator;
-	border-radius: 0;
-	color: $ui-text-strong;
-	font-size: 13px;
-	font-weight: 700;
-}
-
-@mixin ui-inspect-settings-tab
-{
-	width: 420px;
-	height: 474px;
-	flex-direction: column;
-
-	UISettingsPane .settings-body { padding-right: 18px; }
 }

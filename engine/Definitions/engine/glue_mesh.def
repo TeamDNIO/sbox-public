@@ -5,7 +5,7 @@ include "meshutils/simplifyparams.h"
 include "physics/collision_resource.h"
 include "meshutils/uvparamlscm.h"
 
-native struct SboxVertex_t is Sandbox.Vertex
+native struct SboxVertex_t as Sandbox.Vertex
 native struct VertexField_t as NativeEngine.VertexField
 native enum GenerateUVsMode_t as NativeEngine.GenerateUVsMode_t
 native enum AlignEdgeUV_t as NativeEngine.AlignEdgeUV_t
@@ -24,6 +24,7 @@ native class CBuilderHitBox
 	void SetBox( Vector3 mins, Vector3 maxs );
 	void SetSphere( Vector3 center, float radius );
 	void SetCapsule( Vector3 start, Vector3 end, float radius );
+	void SetHull( CastTo[Vector*] void* points, int count );
 }
 
 native class CAnimationGroupBuilder
@@ -135,6 +136,7 @@ native class CModelBuilder as NativeEngine.ModelBuilder
 	void SetViewBounds( Vector3 mins, Vector3 maxs );
 	void SetEyePosition( Vector3 position );
 	void SetMaxEyeDeflection( float degrees );
+	static void WriteQuaternionConstraint( KeyValues3 data, string driver, string bone, CastTo[QuaternionConstraintSample_t*] void* samples, int count );
 	bool SetModelKeyValues( KeyValues3 data );
 	void SetLODSwitchDistance( int lod, float distance );
 	void AddRunTimeMesh( IMesh mesh, CastTo[MeshGroupMask_t] ulong meshGroupMask, CastTo[LODGroupMask_t] int lodGroupMask );
@@ -222,11 +224,11 @@ native static class MeshGlue as NativeEngine.MeshGlue
 		}
 	}
 
-	CUtlBuffer SerializeMeshBuffers( IModel model, int nMesh );
-	CUtlBuffer SerializeMeshData( IModel model, int nMesh );
-	CUtlBuffer SerializeModelData( IModel model );
-	CUtlBuffer SerializePhysicsData( IModel model );
-	CUtlBuffer SerializePhysicsDataFromAggregate( CPhysicsData physData );
+	byte[] SerializeMeshBuffers( IModel model, int nMesh );
+	byte[] SerializeMeshData( IModel model, int nMesh );
+	byte[] SerializeModelData( IModel model );
+	byte[] SerializePhysicsData( IModel model );
+	byte[] SerializePhysicsDataFromAggregate( CPhysicsData physData );
 
 	CPhysicsData BuildAggregateData( CPhysBodyDescArray pBodies );
 

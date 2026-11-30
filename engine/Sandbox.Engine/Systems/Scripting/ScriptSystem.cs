@@ -103,7 +103,8 @@ public sealed partial class ScriptSystem
 			DeclarationAttributesKey = declaration => DeclarationAttributesKey( declaration ),
 			FieldInitializerAttribute = typeof( Upgraders.InitializedByAttribute ).GetConstructor( [typeof( string )] ),
 			ValidateTypes = ValidateTypes,
-			AssemblyChanged = ReplaceAssembly
+			AssemblyChanged = ReplaceAssembly,
+			TypesAdded = AddTypes
 		} );
 	}
 
@@ -278,6 +279,7 @@ public sealed partial class ScriptSystem
 		Module.Dispose();
 		UnregisterAssembly();
 		_libraries.Clear();
+		_parsedFiles.Clear();
 		_disposed = true;
 		_runtime.ClearCaches();
 	}

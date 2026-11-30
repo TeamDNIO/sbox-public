@@ -44,7 +44,6 @@ public sealed partial class GameManager : ISceneCollisionEvents
 		var speed = MathF.Abs( contact.NormalSpeed );
 		if ( speed < MinimumImpactSpeed ) return;
 
-		// Use the body's current mass so the mass tool and model physics both apply.
 		// A 50 kg prop hitting at 200 units/sec produces one unit of shake at the impact.
 		var amplitude = (source.Body.Mass * speed / 10000f).Clamp( 0f, MaximumAmplitude );
 
@@ -86,11 +85,11 @@ public sealed partial class GameManager : ISceneCollisionEvents
 	[Rpc.Broadcast( NetFlags.HostOnly | NetFlags.Unreliable )]
 	private void BroadcastImpact( Vector3 position, float amplitude )
 	{
-		if ( Scene.IsEditor || GamePreferences.Screenshake <= 0f ) return;
+		if ( Scene.IsEditor ) return;
 
 		var effects = CameraEffectSystem.Get( Scene );
 		if ( effects is null ) return;
-		effects.Scale = GamePreferences.Screenshake;
+		effects.Scale = Player.ScreenShakeScale;
 		var camera = Scene.Camera;
 		if ( !camera.IsValid() ) return;
 		if ( camera.WorldPosition.Distance( position ) >= ShakeRadius ) return;

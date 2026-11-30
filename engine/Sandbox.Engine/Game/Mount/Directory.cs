@@ -4,13 +4,14 @@ using System.Reflection;
 
 namespace Sandbox.Mounting;
 
+[Expose]
 public static partial class Directory
 {
 	static MountHost _system;
 
 	/// <summary>
 	/// Mount assemblies whose exposed types are available without a game package dependency.
-	/// <see cref="Game.InitTypeLibrary"/> adds them back on rebuild, including addon mounts loaded by the editor.
+	/// <see cref="Game.InitTypeLibrary"/> adds them back on rebuild, including mount projects loaded by the editor.
 	/// </summary>
 	static readonly List<Assembly> _typeAssemblies = new();
 	static readonly HashSet<Assembly> _standaloneAssemblies = new();
@@ -20,7 +21,7 @@ public static partial class Directory
 	/// </summary>
 	static readonly HashSet<Assembly> _consoleAssemblies = new();
 
-	internal static void LoadSources()
+	internal static void LoadSources( bool loadMounts = true )
 	{
 		// Create system first.
 		var config = new Configuration();
@@ -28,6 +29,9 @@ public static partial class Directory
 		config.IsDedicatedServer = Application.IsDedicatedServer;
 		_system = new MountHost( config );
 		_system.MountStateChanged = mount => UpdateConsoleMembers( mount.GetType().Assembly );
+
+		if ( !loadMounts )
+			return;
 
 		LoadConfig();
 
@@ -56,9 +60,9 @@ public static partial class Directory
 					continue;
 
 				var project = Project.AddFromFile( projPath );
-				if ( project.Config.Type != "addon" )
+				if ( project.Config.Type != "mount" )
 				{
-					Log.Info( $"Mount {project.Config.Title} is not an addon, skipping." );
+					Log.Info( $"Mount {project.Config.Title} is not a mount project, skipping." );
 					Project.Remove( project );
 					continue;
 				}
@@ -66,14 +70,14 @@ public static partial class Directory
 				if ( project.HasAssetsPath() )
 				{
 					using var scope = GlobalContext.MenuScope();
-					EngineFileSystem.AddAssetPath( $"mnt_{project.Config.FullIdent}", project.GetAssetsPath() );
+					EngineFileSystem.AddAssetPath( $"mnt_{project.Config.FullIdent}", project.GetAssetsPath(), tail: true );
 				}
 
 				projects.Add( project );
 			}
 			catch ( System.Exception e )
 			{
-				Log.Warning( e, $"Exception when loading mount addon: {projPath}" );
+				Log.Warning( e, $"Exception when loading mount project: {projPath}" );
 			}
 		}
 
@@ -95,7 +99,7 @@ public static partial class Directory
 			}
 			catch ( System.Exception e )
 			{
-				Log.Warning( e, $"Exception when loading mount addon: {project.ConfigFilePath}" );
+				Log.Warning( e, $"Exception when loading mount project: {project.ConfigFilePath}" );
 			}
 		}
 	}
@@ -138,7 +142,8 @@ public static partial class Directory
 			if ( System.IO.Directory.Exists( assetsPath ) )
 			{
 				using var scope = GlobalContext.MenuScope();
-				EngineFileSystem.AddAssetPath( $"mnt_{folderName}", assetsPath );
+				var prefixes = TryGetScopedPrefixes( assetsPath, out var scoped ) ? scoped : null;
+				EngineFileSystem.AddAssetPath( $"mnt_{folderName}", assetsPath, tail: true, nativePrefixes: prefixes );
 			}
 
 			foreach ( var dll in assemblies )
@@ -173,6 +178,99 @@ public static partial class Directory
 				}
 			}
 
+			// Compiled thumbnails, loaded as {ident}/thumbs/{path}.vtex. Only native resource loads see them, not the managed filesystems.
+			// Registered after LoadAssembly so any Mounts/{ident}/thumbs/ directories created by BaseGameMount.Register are included.
+			var mountsPath = System.IO.Path.Combine( fullPath, "Mounts" );
+			if ( System.IO.Directory.Exists( mountsPath ) )
+			{
+				// The resource compiler resolves each GAME path to its owning mod during compilation.
+				var thumbsMod = $"mod_mnt_{folderName}_thumbs";
+				NativeEngine.EngineGlue.AddSearchPath( mountsPath, thumbsMod, false );
+				NativeEngine.EngineGlue.MarkPathIDByRequestOnly( thumbsMod, true );
+
+				var thumbPrefixes = GetMountThumbPrefixes( mountsPath );
+				if ( thumbPrefixes is { Count: > 0 } )
+				{
+					foreach ( var prefix in thumbPrefixes )
+					{
+						NativeEngine.EngineGlue.AddPrefixedSearchPath( mountsPath, "GAME", false, prefix );
+					}
+				}
+				else
+				{
+					NativeEngine.EngineGlue.AddSearchPath( mountsPath, "GAME", false );
+				}
+			}
+
+		}
+	}
+
+	/// <summary>
+	/// For shipped Mounts/ folders, return the explicit <c>{ident}/thumbs/</c> prefix for each mount directory
+	/// (without descending past <c>thumbs/</c>, so subdirectories like <c>thumbs/maps/</c> never hide <c>thumbs/{hash}.vtex_c</c>).
+	/// Returns null if enumeration fails or root files exist (caller falls back to unrestricted).
+	/// </summary>
+	static List<string> GetMountThumbPrefixes( string mountsPath )
+	{
+		try
+		{
+			if ( System.IO.Directory.EnumerateFiles( mountsPath ).Any() )
+				return null;
+
+			var prefixes = new List<string>();
+			foreach ( var identDir in System.IO.Directory.EnumerateDirectories( mountsPath ) )
+			{
+				var ident = System.IO.Path.GetFileName( identDir );
+				if ( !string.IsNullOrEmpty( ident ) )
+				{
+					prefixes.Add( $"{ident}/thumbs/" );
+				}
+			}
+
+			return prefixes;
+		}
+		catch
+		{
+			return null;
+		}
+	}
+
+	/// <summary>
+	/// For shipped mount Assets/ folders, derive the narrowest relative directory prefixes covering
+	/// all subdirectories on disk so unrelated GAME lookups skip these search paths in memory without disk I/O.
+	/// Returns false if enumeration fails or any files exist directly at <paramref name="rootPath"/> (requiring an unrestricted mount).
+	/// </summary>
+	static bool TryGetScopedPrefixes( string rootPath, out List<string> prefixes )
+	{
+		prefixes = new List<string>();
+
+		try
+		{
+			if ( System.IO.Directory.EnumerateFiles( rootPath ).Any() )
+				return false;
+
+			foreach ( var dir in System.IO.Directory.EnumerateDirectories( rootPath ) )
+			{
+				var current = dir;
+				while ( !System.IO.Directory.EnumerateFiles( current ).Any() )
+				{
+					var subDirs = System.IO.Directory.GetDirectories( current );
+					if ( subDirs.Length != 1 )
+						break;
+
+					current = subDirs[0];
+				}
+
+				var rel = System.IO.Path.GetRelativePath( rootPath, current ).Replace( '\\', '/' );
+				prefixes.Add( $"{rel}/" );
+			}
+
+			return prefixes.Count > 0;
+		}
+		catch
+		{
+			prefixes.Clear();
+			return false;
 		}
 	}
 
@@ -262,12 +360,7 @@ public static partial class Directory
 			return;
 		}
 
-		await SetMountState( ident, mount );
-
-		if ( !Application.IsEditor )
-		{
-			SaveConfig();
-		}
+		await SetMountState( ident, mount, savePreference: !Application.IsEditor );
 
 		if ( source.IsMounted != mount )
 		{
@@ -281,7 +374,7 @@ public static partial class Directory
 	/// <summary>
 	/// Set mounted or not mounted.
 	/// </summary>
-	internal static async Task SetMountState( string name, bool state )
+	internal static async Task SetMountState( string name, bool state, bool savePreference = false )
 	{
 		var source = _system.GetSource( name );
 		if ( source is null ) return;
@@ -295,6 +388,12 @@ public static partial class Directory
 		else
 		{
 			await _system.Mount( name );
+		}
+
+		if ( savePreference && source.IsMounted == state )
+		{
+			source.Config.Enabled = state;
+			WriteConfig();
 		}
 
 		if ( source.IsMounted )
@@ -463,8 +562,8 @@ public static partial class Directory
 
 	internal static void AddAssembly( Assembly assembly, BaseFileSystem projectFileSystem = null, bool exposeMountTypes = false )
 	{
-		// The editor loads global mount addons through its package enroller, but a game with no dependency
-		// on that addon never enrolls it. Its mounted prefabs still need the mount's exposed components.
+		// The editor loads mount projects through its package enroller, but a game with no dependency
+		// on that mount never enrolls it. Its mounted prefabs still need the mount's exposed components.
 		if ( exposeMountTypes && assembly.GetTypes().Any( x => !x.IsAbstract && typeof( BaseGameMount ).IsAssignableFrom( x ) ) )
 			AddTypeAssembly( assembly, registerConsoleMembers: false );
 
@@ -604,10 +703,9 @@ class SteamIntegration : ISteamIntegration
 {
 	public BaseFileSystem GetFileSystem( long appid )
 	{
-		if ( !NativeEngine.Steam.SteamApps().IsValid ) return null;
-
-		var dir = NativeEngine.Steam.SteamApps().GetAppInstallDir( (int)appid );
-		if ( string.IsNullOrWhiteSpace( dir ) ) return null;
+		var dir = SteamNative.Apps.GetAppInstallDir( (int)appid );
+		// Steam can report an install dir that isn't there
+		if ( !System.IO.Directory.Exists( dir ) ) return null;
 
 		// Read-only and rooted at the install dir - the mount can't write or escape above it.
 		return new LocalFileSystem( dir, makereadonly: true );
@@ -615,19 +713,16 @@ class SteamIntegration : ISteamIntegration
 
 	public bool IsAppInstalled( long appid )
 	{
-		if ( !NativeEngine.Steam.SteamApps().IsValid ) return false;
-		return NativeEngine.Steam.SteamApps().BIsAppInstalled( (int)appid );
+		return SteamNative.Apps.IsInstalled( (int)appid );
 	}
 
 	public bool IsAppOwned( long appid )
 	{
-		if ( !NativeEngine.Steam.SteamApps().IsValid ) return false;
-		return NativeEngine.Steam.SteamApps().BIsSubscribedApp( (int)appid );
+		return SteamNative.Apps.IsOwned( (int)appid );
 	}
 
 	public bool IsDlcInstalled( long appid )
 	{
-		if ( !NativeEngine.Steam.SteamApps().IsValid ) return false;
-		return NativeEngine.Steam.SteamApps().BIsDlcInstalled( (int)appid );
+		return SteamNative.Apps.IsDlcInstalled( (int)appid );
 	}
 }

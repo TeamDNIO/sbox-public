@@ -1,4 +1,5 @@
 @import "/styles/_front.scss";
+@import "/styles/_icons.scss";
 
 // The menu's look - s&box's dark cards (the front's, _front.scss) with its blue for what's on, picked or to press, round
 // ended buttons, Poppins. The dock keeps its own navy (Dock).
@@ -774,6 +775,47 @@ $screen-w-16x9: 1920px;
 //     <label class="heading">...</label>
 //     <div class="rail"><div class="tab on"><i>...</i><label>...</label></div>...</div>
 // </div>
+// The way back off a page with a side column, just over its heading (31.5vh down) and in line with its words - quiet
+// till it's pointed at
+@mixin platform-side-back
+{
+	@include platform-sounds;
+	position: absolute;
+	left: -8px;
+	top: 31.5vh;
+	transform: translateY( -32px );
+	height: 26px;
+	align-items: center;
+	gap: 6px;
+	padding: 0 12px 0 8px;
+	border-radius: $platform-pill;
+	cursor: pointer;
+	transition: background-color 0.12s ease;
+
+	i
+	{
+		font-family: "Material Symbols Outlined";
+		font-size: 16px;
+		color: $platform-muted;
+	}
+
+	label
+	{
+		@include platform-plain-label( 13px );
+		color: $platform-muted;
+	}
+
+	&:hover
+	{
+		background-color: $platform-hover-wash;
+
+		i, label
+		{
+			color: $platform-text;
+		}
+	}
+}
+
 @mixin platform-side
 {
 	// As far down the screen as the settings' categories (38vh, less 60px) - up by the 80px the front starts down too,
@@ -800,6 +842,11 @@ $screen-w-16x9: 1920px;
 		top: 31.5vh;
 		font-size: 34px;
 		font-weight: 700;
+	}
+
+	.side > .back
+	{
+		@include platform-side-back;
 	}
 
 	.rail
@@ -867,7 +914,7 @@ $screen-w-16x9: 1920px;
 
 	i
 	{
-		font-family: "Material Icons";
+		font-family: "Material Symbols Outlined";
 	}
 
 
@@ -966,7 +1013,7 @@ $screen-w-16x9: 1920px;
 	.verified
 	{
 		flex-shrink: 0;
-		font-family: "Material Icons";
+		font-family: "Material Symbols Outlined";
 		font-size: $size;
 		color: $platform-steam-blue;
 	}
@@ -1424,7 +1471,7 @@ $screen-w-16x9: 1920px;
 	// Its capitals' case and spacing undone, or a glyph's ligature spells itself out
 	icon, i
 	{
-		font-family: "Material Icons";
+		font-family: "Material Symbols Outlined";
 		font-size: 14px;
 		text-transform: none;
 		letter-spacing: 0;

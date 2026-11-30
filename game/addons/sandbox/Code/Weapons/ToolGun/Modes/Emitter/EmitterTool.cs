@@ -2,19 +2,21 @@ using Sandbox.UI;
 
 [Hide]
 [Title( "#tool.name.emitter" )]
-[Icon( "💨" )]
+[Icon( "air" )]
 [ClassName( "emittertool" )]
 [Group( "#tool.group.building" )]
 public sealed class EmitterTool : ToolMode
 {
+	private const string DefaultBaseDef = "entities/emitter/sprinkler.smemit";
+
 	public override bool UseSnapGrid => true;
-	public override IEnumerable<string> TraceIgnoreTags => ["constraint", "collision"];
+	public override IEnumerable<string> TraceIgnoreTags => IgnoreConstraintTags;
 
 	/// <summary>
 	/// The physical emitter body to spawn (model + physics).
 	/// </summary>
 	[Property, ResourceSelect( Extension = "smemit", AllowPackages = true ), Title( "#tool.setting.base" ), Description( "#tool.setting.emittertool.basedef.description" )]
-	public string BaseDef { get; set; } = "entities/emitter/basic.smemit";
+	public string BaseDef { get; set; } = DefaultBaseDef;
 
 	/// <summary>
 	/// The particle/VFX effect the emitter will produce.
@@ -23,6 +25,15 @@ public sealed class EmitterTool : ToolMode
 	public string EffectDef { get; set; } = "entities/particles/sparks.semit";
 
 	public override string Description => "#tool.hint.emittertool.description";
+
+	protected override void OnEnabled()
+	{
+		base.OnEnabled();
+
+		if ( string.Equals( BaseDef, "entities/emitter/basic.smemit", StringComparison.OrdinalIgnoreCase )
+			&& ResourceLibrary.Get<ScriptedEmitterModel>( BaseDef ) is null )
+			BaseDef = DefaultBaseDef;
+	}
 
 	protected override void OnStart()
 	{
@@ -86,6 +97,7 @@ public sealed class EmitterTool : ToolMode
 	[Rpc.Host( NetFlags.OwnerOnly )]
 	public void Spawn( SelectionPoint point, PrefabFile emitterPrefab, ScriptedEmitter effect, Transform tx, bool noWeld )
 	{
+		if ( !CanTarget( point ) ) return;
 		if ( !FireToolAction( noWeld ? ToolInput.Secondary : ToolInput.Primary ) ) return;
 
 		if ( emitterPrefab == null )
@@ -122,7 +134,7 @@ public sealed class EmitterTool : ToolMode
 
 		var undo = Player.Undo.Create();
 		undo.Name = "#tool.name.emitter";
-		undo.Icon = "💨";
+		undo.Icon = "air";
 		undo.Add( go );
 
 		CheckContraptionStats( point.GameObject );

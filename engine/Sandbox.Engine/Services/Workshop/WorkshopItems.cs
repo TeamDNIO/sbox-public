@@ -2,6 +2,7 @@ using Sandbox.Internal;
 using Sandbox.Network;
 using System.Globalization;
 using System.IO;
+using System.Text.Json.Nodes;
 using System.Threading;
 
 namespace Sandbox;
@@ -14,24 +15,28 @@ internal sealed class WorkshopItems
 	internal static WorkshopItems Current { get; set; }
 	internal readonly StringTable StringTable = new( "WorkshopItems", true );
 
-	/// <summary>
-	/// Cancels preparatory work when this game's Workshop requirements are cleared.
-	/// </summary>
-	internal CancellationToken LifetimeToken => cancellation.Token;
-
 	internal struct ItemInfo
 	{
+		// The index is part of the WorkshopItems wire format. Keep the original order.
+		static readonly string[] WireTypeNames = ["map", "game", "addon"];
+
 		internal ulong Id;
-		internal Workshop.ItemType Type;
+		int typeIndex;
 		internal long Version;
 		internal bool ResourcesReady;
+
+		internal string TypeName
+		{
+			readonly get => (uint)typeIndex < WireTypeNames.Length ? WireTypeNames[typeIndex] : null;
+			init => typeIndex = Array.IndexOf( WireTypeNames, value );
+		}
 	}
 
 	sealed class Item
 	{
 		internal Task<WorkshopFileSystem> Install;
 		internal CancellationTokenSource Cancellation;
-		internal Workshop.ItemType Type;
+		internal string TypeName;
 		internal bool ResourcesLoaded;
 		internal bool Failed;
 		internal int Requirements;
@@ -46,7 +51,16 @@ internal sealed class WorkshopItems
 
 	internal WorkshopItems( Func<ulong, CancellationToken, Task<WorkshopFileSystem>> createMount = null )
 	{
-		this.createMount = createMount ?? (( id, token ) => WorkshopFileSystem.OpenAsync( id, $"Workshop item {id}", token ));
+		this.createMount = createMount ?? OpenAsync;
+	}
+
+	/// <summary>
+	/// Mounts an item under its Workshop title, so its download shows what it is.
+	/// </summary>
+	static async Task<WorkshopFileSystem> OpenAsync( ulong id, CancellationToken token )
+	{
+		var title = (await Storage.GetItemAsync( id, token ))?.Title ?? $"Workshop item {id}";
+		return await WorkshopFileSystem.OpenAsync( id, title, token );
 	}
 
 	/// <summary>
@@ -67,9 +81,73 @@ internal sealed class WorkshopItems
 	/// <summary>
 	/// Loads an item on the host, publishing its scripts before marking its resources ready for clients.
 	/// </summary>
-	internal async Task<WorkshopFileSystem> LoadAsync( ulong id, Workshop.ItemType type, CancellationToken token = default )
+	internal async Task<WorkshopFileSystem> LoadAsync( ulong id, string typeName, CancellationToken token = default )
 	{
-		return await InstallAsync( id, type, publish: Networking.IsHost, loadResources: !Networking.IsClient, token ) ? Get( id ) : null;
+		var requirement = new ItemInfo { Id = id, TypeName = typeName };
+		return await InstallAsync( requirement, publish: Networking.IsHost, loadResources: !Networking.IsClient, token ) ? Get( id ) : null;
+	}
+
+	/// <summary>
+	/// Hosts acquire a requirement for the Workshop map. Clients open the item from their host's table.
+	/// </summary>
+	internal async Task<(string Asset, Action Release)> OpenMapAsync( ulong id, CancellationToken token )
+	{
+		var client = Networking.IsClient;
+
+		WorkshopFileSystem mount;
+		if ( client )
+		{
+			if ( !items.TryGetValue( id, out var item ) || item.TypeName != "map" ) return default;
+			mount = await item.Install.WaitAsync( token );
+		}
+		else
+		{
+			mount = await LoadAsync( id, "map", token );
+		}
+		if ( mount is null || Get( id ) != mount ) return default;
+
+		// Only a host holds a requirement. A client uses the item its host required.
+		Action release = client ? null : () =>
+		{
+			if ( Get( id ) == mount ) RemoveRequirement( id );
+		};
+
+		try
+		{
+			var asset = FindPrimaryAsset( mount, mount.Metadata?.Meta )
+				?? throw new InvalidDataException( $"Workshop map {id} has no loadable primary asset." );
+
+			return (asset, release);
+		}
+		catch ( Exception e )
+		{
+			release?.Invoke();
+			Log.Warning( e, $"Couldn't resolve Workshop map {id}" );
+			return default;
+		}
+	}
+
+	/// <summary>
+	/// The map in an item's files: the primary asset its metadata names, or failing that the one <see cref="FindMapFile"/> picks.
+	/// Null if that isn't a map the item has.
+	/// </summary>
+	internal static string FindPrimaryAsset( BaseFileSystem files, string meta )
+	{
+		var asset = Json.Deserialize<JsonObject>( meta ?? "{}" )?["PrimaryAsset"]?.GetValue<string>() ?? FindMapFile( files );
+
+		return MapReference.IsAssetPath( asset ) && MapReference.Contains( files, asset ) ? asset : null;
+	}
+
+	/// <summary>
+	/// The map in an item that doesn't name its primary asset. Prefers a scene, then the shortest-named VPK so a skybox VPK is skipped.
+	/// </summary>
+	static string FindMapFile( BaseFileSystem files )
+	{
+		var scene = files.FindFile( "/", "*.scene_c", true ).Select( x => x[..^2] )
+			.Concat( files.FindFile( "/", "*.scene", true ) )
+			.OrderBy( x => x.Length ).FirstOrDefault();
+
+		return scene ?? files.FindFile( "/", "*.vpk", true ).OrderBy( x => x.Length ).FirstOrDefault();
 	}
 
 	/// <summary>
@@ -77,15 +155,18 @@ internal sealed class WorkshopItems
 	/// </summary>
 	internal Task<bool> InstallAsync( StringTable.Entry entry, bool loadResources = false )
 	{
-		var info = entry.Read<ItemInfo>();
-		return InstallAsync( info.Id, info.Type, publish: false, loadResources, default );
+		return InstallAsync( entry.Read<ItemInfo>(), publish: false, loadResources, default );
 	}
 
-	async Task<bool> InstallAsync( ulong id, Workshop.ItemType type, bool publish, bool loadResources, CancellationToken token )
+	async Task<bool> InstallAsync( ItemInfo requirement, bool publish, bool loadResources, CancellationToken token )
 	{
 		ThreadSafe.AssertIsMainThread();
+		var id = requirement.Id;
+		var typeName = requirement.TypeName;
 		ArgumentOutOfRangeException.ThrowIfZero( id );
 		token.ThrowIfCancellationRequested();
+		if ( typeName is null ) return false;
+
 		var key = id.ToString( CultureInfo.InvariantCulture );
 
 		if ( !items.TryGetValue( id, out var item ) )
@@ -93,23 +174,23 @@ internal sealed class WorkshopItems
 			item = new Item
 			{
 				Cancellation = CancellationTokenSource.CreateLinkedTokenSource( cancellation.Token ),
-				Type = type,
+				TypeName = typeName,
 				MountedInto = FileSystem.Mounted
 			};
 			item.Install = InstallItemAsync( item, id, item.Cancellation.Token );
 			items.Add( id, item );
 		}
 
-		if ( item.Type != type )
+		if ( item.TypeName != typeName )
 		{
-			Log.Warning( $"Workshop item {id} is already required as {item.Type}, not {type}." );
+			Log.Warning( $"Workshop item {id} is already required as {item.TypeName}, not {typeName}." );
 			return false;
 		}
 
 		using var linked = CancellationTokenSource.CreateLinkedTokenSource( token, item.Cancellation.Token );
 		token = linked.Token;
 		if ( publish && !StringTable.Entries.ContainsKey( key ) )
-			StringTable.Set( key, new ItemInfo { Id = id, Type = type } );
+			StringTable.Set( key, requirement );
 
 		if ( publish ) item.Requirements++;
 
@@ -126,7 +207,11 @@ internal sealed class WorkshopItems
 
 			token.ThrowIfCancellationRequested();
 			if ( publish )
-				StringTable.Set( key, new ItemInfo { Id = id, Type = type, Version = item.Mount.Version, ResourcesReady = true } );
+			{
+				requirement.Version = item.Mount.Version;
+				requirement.ResourcesReady = true;
+				StringTable.Set( key, requirement );
+			}
 
 			completed = true;
 			return true;
@@ -164,11 +249,11 @@ internal sealed class WorkshopItems
 		{
 			mount = await createMount( id, token );
 			token.ThrowIfCancellationRequested();
-			var validContent = item.Type == Workshop.ItemType.Addon
-				? Workshop.IsAddonMetadataForGame( mount.Metadata, Application.GameIdent )
-				: mount.Metadata is { } metadata && string.Equals( metadata.TypeName, item.Type.ToString(), StringComparison.OrdinalIgnoreCase );
+			var validContent = item.TypeName == "addon"
+				? WorkshopAddons.IsAddonMetadataForGame( mount.Metadata, Application.GameIdent )
+				: mount.Metadata is { } metadata && string.Equals( metadata.TypeName, item.TypeName, StringComparison.OrdinalIgnoreCase );
 			if ( !validContent )
-				throw new InvalidDataException( $"Workshop item {id} is not valid {item.Type.ToString().ToLowerInvariant()} content for this game." );
+				throw new InvalidDataException( $"Workshop item {id} is not valid {item.TypeName} content for this game." );
 
 			// Installation is only complete once the files are visible to scripts and resources.
 			item.MountedInto.Mount( mount );
@@ -259,7 +344,7 @@ internal sealed class WorkshopItems
 				}
 				else
 				{
-					await LoadAsync( info.Id, info.Type, token );
+					await LoadAsync( info.Id, info.TypeName, token );
 				}
 			}
 		}
@@ -283,7 +368,15 @@ internal sealed class WorkshopItems
 				names.Add( mount.Title );
 		}
 
-		return names.Count == 0 ? null : Workshop.GetVersionMismatchMessage( names );
+		return names.Count == 0 ? null : GetVersionMismatchMessage( names );
+	}
+
+	/// <summary>
+	/// Explains why a client cannot join with different installed Workshop content.
+	/// </summary>
+	internal static string GetVersionMismatchMessage( IEnumerable<string> titles )
+	{
+		return $"You can't join this server because its version of {string.Join( ", ", titles )} is different from yours. One of you has an older version - the server needs to update, or yours does.";
 	}
 
 	/// <summary>
@@ -316,14 +409,20 @@ internal sealed class WorkshopItems
 	}
 
 	/// <summary>
-	/// Whether this item's installation has finished and its files are mounted into the game.
+	/// Workshop IDs of addons mounted in the current game.
 	/// </summary>
-	internal bool IsMounted( ulong id ) => Get( id ) is not null;
+	internal ulong[] GetMountedAddonIds()
+	{
+		return items
+			.Where( x => x.Value.TypeName == "addon" && !x.Value.Failed && x.Value.Mount is not null )
+			.Select( x => x.Key )
+			.ToArray();
+	}
 
 	/// <summary>
 	/// Finds the mounted content without fetching a package or starting another download.
 	/// </summary>
-	WorkshopFileSystem Get( ulong id ) => items.GetValueOrDefault( id )?.Mount;
+	internal WorkshopFileSystem Get( ulong id ) => items.GetValueOrDefault( id )?.Mount;
 
 	/// <summary>
 	/// Removes one requirement. Files remain available to existing resources until the game closes.

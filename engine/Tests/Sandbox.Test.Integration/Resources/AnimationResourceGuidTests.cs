@@ -24,7 +24,7 @@ public class AnimationResourceGuidTests
 		_assetsPath = project.GetAssetsPath();
 		_folder = $"ag2_guid_{Guid.NewGuid():N}";
 		Directory.CreateDirectory( Path.Combine( _assetsPath, _folder ) );
-		NativeEngine.FullFileSystem.AddProjectPath( "unittest", _assetsPath.ToLowerInvariant() );
+		NativeEngine.FullFileSystem.AddProjectPath( "unittest", Project.NativeSearchPath( _assetsPath ) );
 	}
 
 	[TestCleanup]
@@ -56,8 +56,7 @@ public class AnimationResourceGuidTests
 		var kv = NativeEngine.EngineGlue.JsonToKeyValues3( data.ToJsonString() );
 		try
 		{
-			using var buffer = kv.Save();
-			return buffer.ToArray();
+			return kv.Save();
 		}
 		finally
 		{

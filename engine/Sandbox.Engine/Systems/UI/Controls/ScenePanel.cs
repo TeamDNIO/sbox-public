@@ -93,13 +93,17 @@ namespace Sandbox.UI
 		{
 			base.Tick();
 
-			if ( !RenderScene.IsValid() )
+			var scene = RenderScene;
+			if ( !scene.IsValid() )
 				return;
 
-			using ( RenderScene.PushScope() )
+			using ( scene.PushScope() )
 			{
-				RenderScene.GameTick( RealTime.Delta );
+				scene.GameTick( RealTime.Delta );
 			}
+
+			// Tick callbacks can delete the panel or replace its scene.
+			if ( !scene.IsValid || scene != RenderScene ) return;
 
 			if ( Box.RectInner.Size.x <= 0 ) return;
 			if ( Box.RectInner.Size.y <= 0 ) return;
@@ -170,8 +174,20 @@ namespace Sandbox.UI
 			}
 			else if ( RenderScene.IsValid() && RenderScene.Camera.IsValid() )
 			{
-				RenderScene.PreCameraRender(); // TODO WTF?... terrible hack to get around Graphics.IsActive guard in RenderToTexture
-				RenderScene.Camera.RenderToTexture( RenderTexture );
+				// A UI preview goes without screen-space reflections. Only while it renders here: a camera may show this scene elsewhere too.
+				var sceneCamera = RenderScene.Camera.SceneCamera;
+				var wantedReflections = sceneCamera.WantsScreenSpaceReflections;
+				sceneCamera.WantsScreenSpaceReflections = false;
+
+				try
+				{
+					RenderScene.PreCameraRender(); // TODO WTF?... terrible hack to get around Graphics.IsActive guard in RenderToTexture
+					RenderScene.Camera.RenderToTexture( RenderTexture );
+				}
+				finally
+				{
+					sceneCamera.WantsScreenSpaceReflections = wantedReflections;
+				}
 			}
 		}
 

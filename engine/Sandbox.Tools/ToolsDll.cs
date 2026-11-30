@@ -2,6 +2,7 @@ using NativeEngine;
 using Sandbox.Audio;
 using Sandbox.Engine;
 using Sandbox.Engine.Settings;
+using Sandbox.Diagnostics;
 using Sandbox.Internal;
 using Sandbox.Modals;
 using System;
@@ -10,6 +11,10 @@ namespace Sandbox;
 
 internal class ToolsDll : IToolsDll
 {
+	static readonly ProfileScope CpuNativeFrame = new( "Editor.NativeFrame" );
+	static readonly ProfileScope CpuIdle = new( "Editor.Idle" );
+	static readonly ProfileScope CpuUnload = new( "Editor.UnloadPending" );
+
 	static Logger log = new Logger( "ToolsDll" );
 
 	PackageLoader.Enroller AssemblyEnroller { get; set; }
@@ -63,6 +68,7 @@ internal class ToolsDll : IToolsDll
 		EditorTypeLibrary.AddAssembly( typeof( ToolsDll ).Assembly, true ); // editor can access everything anyway
 		EditorTypeLibrary.AddAssembly( typeof( EngineLoop ).Assembly, false );
 		EditorTypeLibrary.AddAssembly( typeof( Facepunch.ActionGraphs.ActionGraph ).Assembly, false );
+		EditorTypeLibrary.AddAssembly( typeof( Mounting.BaseGameMount ).Assembly, false );
 
 		Sandbox.Internal.TypeLibrary.Editor = EditorTypeLibrary;
 	}
@@ -263,6 +269,10 @@ internal class ToolsDll : IToolsDll
 	{
 		log.Trace( $"OnPackageInstalled: {package.Package.FullIdent} {context}" );
 
+		// A game's packages stay out of the editor, except local mount projects: the editor registers their mounts, and
+		// the game install of an open mount project enrolls the assembly it compiled after its local install.
+		if ( context == "game" && package.Package is not LocalPackage { TypeName: "mount" } ) return;
+
 		// only load if a tools context
 		if ( context != "tools" && context != "hammer" && package.Package is not LocalPackage ) return;
 
@@ -365,27 +375,10 @@ internal class ToolsDll : IToolsDll
 	{
 		using ( Sandbox.Diagnostics.PerformanceStats.Timings.Editor.Scope() )
 		{
-			g_pToolFramework2.Tools_RunFrame();
-			g_pToolFramework2.Tools_OnIdle( 0 );
-			g_pToolFramework2.Tools_UnloadPending();
+			using ( CpuNativeFrame.Start() ) g_pToolFramework2.Tools_RunFrame();
+			using ( CpuIdle.Start() ) g_pToolFramework2.Tools_OnIdle( 0 );
+			using ( CpuUnload.Start() ) g_pToolFramework2.Tools_UnloadPending();
 		}
-	}
-
-	/// <summary>
-	/// Return a thumbnail for this asset. This is used by the ThumbLoader, which allows people to load
-	/// thumbs using thumb:resource/path.vmdl etc.
-	/// </summary>
-	public async Task<Bitmap> GetThumbnail( string filename )
-	{
-		var asset = AssetSystem.FindByPath( filename );
-		if ( asset is null ) return null;
-
-		var thumb = await AssetThumbnail.GetAssetThumbAsync( asset );
-		if ( thumb is null ) return null;
-
-		// Sorry - we have no fast GetPixels
-		var pixels = thumb.GetPng();
-		return Bitmap.CreateFromBytes( pixels );
 	}
 
 	/// <summary>

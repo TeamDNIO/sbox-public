@@ -105,6 +105,21 @@ public sealed partial class Player : Component, Component.IDamageable, PlayerCon
 			hidden |= HiddenHud;
 	}
 
+	protected override void OnEnabled() => UpdateControlSeat();
+
+	protected override void OnParentChanged( GameObject oldParent, GameObject newParent )
+	{
+		if ( Active ) UpdateControlSeat();
+	}
+
+	protected override void OnDisabled() => Scene?.GetSystem<ControlSystem>()?.SetSeat( this, null );
+
+	private void UpdateControlSeat()
+	{
+		var seat = GetComponentInParent<BaseChair>( true );
+		Scene.GetSystem<ControlSystem>()?.SetSeat( this, seat );
+	}
+
 	protected override void OnStart()
 	{
 		_timeSinceSpawned = 0;
@@ -170,13 +185,14 @@ public sealed partial class Player : Component, Component.IDamageable, PlayerCon
 		if ( Controller.IsValid() && Controller.Renderer.IsValid() )
 		{
 			var seated = GetComponentInParent<ISitTarget>( false ) is not null;
-			Controller.Renderer.Set( "b_noclip", IsNoclipping && !seated );
+			var parameters = Controller.Renderer.Animation.Parameters;
+			parameters.TrySet( "b_noclip", IsNoclipping && !seated );
 
 			// Weapons write their pose while active; empty hands need an explicit reset.
 			if ( GetComponent<PlayerInventory>()?.ActiveWeapon.IsValid() != true )
 			{
-				Controller.Renderer.Set( "holdtype", "none" );
-				Controller.Renderer.Set( "holdtype_handedness", 0 );
+				parameters.TrySet( "holdtype", "none" );
+				parameters.TrySet( "holdtype_handedness", 0 );
 			}
 		}
 
@@ -233,8 +249,9 @@ public sealed partial class Player : Component, Component.IDamageable, PlayerCon
 	}
 
 	[Rpc.Broadcast( NetFlags.HostOnly | NetFlags.Reliable )]
-	void CreateRagdoll( Vector3 velocity, Vector3 origin, float propMass )
+	void CreateRagdoll( RagdollPush.Motion motion )
 	{
+		// Each peer builds the player corpse locally using the motion selected by the host.
 		if ( !Controller.Renderer.IsValid() || Controller.Renderer.Model is null )
 			return;
 
@@ -274,7 +291,7 @@ public sealed partial class Player : Component, Component.IDamageable, PlayerCon
 
 		CopyBoneScalesToRagdoll( go );
 
-		RagdollPush.Apply( physics, velocity, origin, propMass );
+		motion.ApplyTo( physics );
 	}
 
 	void CreateRagdollAndGhost()
@@ -338,10 +355,7 @@ public sealed partial class Player : Component, Component.IDamageable, PlayerCon
 		}
 
 		if ( createRagdoll )
-		{
-			var velocity = RagdollPush.GetVelocity( d, GameObject, 1024, 2048, out var propMass );
-			CreateRagdoll( velocity, d.Origin, propMass );
-		}
+			CreateRagdoll( RagdollPush.FromDamage( d, GameObject, 1024, 2048 ) );
 
 		//
 		// Ghost and say goodbye to the player
@@ -355,6 +369,8 @@ public sealed partial class Player : Component, Component.IDamageable, PlayerCon
 	[Rpc.Host]
 	internal void EquipBestWeapon()
 	{
+		if ( Rpc.Caller != Network.Owner ) return;
+
 		var inventory = GetComponent<PlayerInventory>();
 
 		if ( inventory.IsValid() )
@@ -666,22 +682,14 @@ public sealed partial class Player : Component, Component.IDamageable, PlayerCon
 		Local.IPlayerEvents.PostToGameObject( GameObject, x => x.OnLand( distance, impactVelocity ) );
 		Global.IPlayerEvents.Post( x => x.OnPlayerLanded( this, distance, impactVelocity ) );
 
-		var player = Components.Get<Player>();
-		if ( !player.IsValid() ) return;
-
-		if ( Controller.ThirdPerson || !player.IsLocalPlayer ) return;
-
-		Scene.Camera?.AddPunch( new Angles( 0.105f * distance, Random.Shared.Float( -0.35f, 0.35f ), Random.Shared.Float( -0.35f, 0.35f ) ), 0.5f, 0.75f );
+		if ( IsValid && IsLocalPlayer && Health > 0f )
+			StartLandingRoll();
 	}
 
 	void PlayerController.IEvents.OnJumped()
 	{
 		Local.IPlayerEvents.PostToGameObject( GameObject, x => x.OnJump() );
 		Global.IPlayerEvents.Post( x => x.OnPlayerJumped( this ) );
-
-		if ( Controller.ThirdPerson || !IsLocalPlayer ) return;
-
-		Scene.Camera?.AddPunch( new Angles( -10f, 0f, 0f ), 0.25f, 1f );
 	}
 
 	public T GetWeapon<T>() where T : BaseSandboxWeapon

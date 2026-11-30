@@ -486,7 +486,7 @@ public sealed partial class CameraComponent : Component, Component.ExecuteInEdit
 			camera.VolumetricFog.IndirectStrength = 1.0f;
 			camera.VolumetricFog.Anisotropy = 1;
 			camera.VolumetricFog.Scattering = 1.0f;
-			camera.VolumetricFog.BakedIndirectTexture = Scene.Get<VolumetricFogController>()?.BakedFogTexture;
+			camera.VolumetricFog.BakedIndirectTexture = Scene.Lightmap?.PreviewEnabled == false ? null : Scene.Get<VolumetricFogController>()?.BakedFogTexture;
 		}
 
 		//
@@ -699,7 +699,7 @@ public sealed partial class CameraComponent : Component, Component.ExecuteInEdit
 	/// </summary>
 	public Rect BBoxToScreenPixels( BBox bounds, out bool isBehind )
 	{
-		Vector2[] corners = new Vector2[8];
+		Span<Vector2> corners = stackalloc Vector2[8];
 		Vector3 min = bounds.Mins;
 		Vector3 max = bounds.Maxs;
 

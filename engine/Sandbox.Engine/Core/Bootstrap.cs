@@ -3,7 +3,7 @@ using Sandbox.Network;
 using Sandbox.Utility;
 using Sandbox.VR;
 using Sentry;
-using Steamworks;
+using Sandbox.SteamApi;
 using System.Diagnostics;
 using System.Threading;
 
@@ -176,7 +176,8 @@ internal static class Bootstrap
 
 			if ( Thread.CurrentThread.CurrentCulture.Name != "en-US" )
 			{
-				var culture = System.Globalization.CultureInfo.CreateSpecificCulture( "en-US" );
+				// Read only, game code reads it too and could otherwise change it in place
+				var culture = System.Globalization.CultureInfo.ReadOnly( System.Globalization.CultureInfo.CreateSpecificCulture( "en-US" ) );
 				Thread.CurrentThread.CurrentCulture = culture;
 				Thread.CurrentThread.CurrentUICulture = culture;
 			}
@@ -299,14 +300,11 @@ internal static class Bootstrap
 #pragma warning disable CS0612 // Type or member is obsolete
 
 			// Look for a command line from Steam (this is for stuff like playing from https://sbox.game/)
-			if ( NativeEngine.Steam.SteamApps().IsValid )
+			var steamCommandLine = SteamNative.Apps.GetCommandLine();
+			if ( !Application.IsHeadless && !string.IsNullOrEmpty( steamCommandLine ) )
 			{
-				var steamCommandLine = NativeEngine.Steam.SteamApps().GetCommandLine();
-				if ( !Application.IsHeadless && !string.IsNullOrEmpty( steamCommandLine ) )
-				{
-					// Any web page or a friend's rich presence can set this, so only take what opening or joining a game needs
-					CommandLine.AddSwitches( steamCommandLine, "rungame", "webreferrer", "connect", "connect_lobby" );
-				}
+				// Any web page or a friend's rich presence can set this, so only take what opening or joining a game needs
+				CommandLine.AddSwitches( steamCommandLine, "rungame", "webreferrer", "connect", "connect_lobby" );
 			}
 
 #pragma warning restore CS0612 // Type or member is obsolete
@@ -375,7 +373,14 @@ internal static class Bootstrap
 			if ( !Application.IsStandalone )
 			{
 				// Know what's subscribed before the menu or a game asks for a package
-				Services.Ugc.InitializeSubscriptions();
+				if ( Application.IsDedicatedServer )
+				{
+					SyncContext.RunBlocking( WorkshopServerItems.InitializeAsync() );
+				}
+				else
+				{
+					Storage.InitializeSubscriptions();
+				}
 			}
 
 			GameWindow.Current?.UpdateStartupProgress( 0.31f, "Loading the menu" );
@@ -465,7 +470,7 @@ internal static class Bootstrap
 			Log.Error( ex );
 
 			var diagnostics = string.Join( "\n", Project.GetCompileDiagnostics()?.Where( x => x.Severity > Microsoft.CodeAnalysis.DiagnosticSeverity.Warning )
-				.Select( x => $"{x.Severity} | {x.GetMessage()} - {x.Location?.SourceTree?.FilePath}:{x.Location?.GetLineSpan().StartLinePosition}" ) );
+				.Select( x => x.FormatBuildDiagnostic() ) );
 
 			EngineGlobal.Plat_MessageBox( "Bootstrap::Init Error", $"""
 				Failed to bootstrap engine.

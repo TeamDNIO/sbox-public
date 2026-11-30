@@ -17,6 +17,13 @@ namespace Sandbox.UI;
 /// </summary>
 internal partial class SurfaceWindow : IDisposable, IPanelWindow
 {
+	const string WindowStyles = """
+		:root
+		{
+			font-variation-settings: 'FILL' 1;
+		}
+		""";
+
 	static readonly List<SurfaceWindow> _all = new();
 
 	/// <summary>
@@ -786,6 +793,7 @@ internal partial class SurfaceWindow : IDisposable, IPanelWindow
 	internal void Attach( UISurface surface )
 	{
 		Surface = surface;
+		surface.Root.StyleSheet.AddInline( WindowStyles, "panel-window" );
 		if ( _camera is not null ) _camera.OnRenderUI = Surface.Render;
 		Surface.OnCursorChanged = x => _cursor = x;
 		Surface.Tooltips.Host = this;
@@ -1072,6 +1080,23 @@ internal partial class SurfaceWindow : IDisposable, IPanelWindow
 	{
 		if ( Handle == IntPtr.Zero ) return;
 		Sdl.FlashWindow( Handle, Sdl.FlashOperation.Cancel );
+	}
+
+	/// <summary>
+	/// Update the progress bar on this window's taskbar button.
+	/// </summary>
+	/// <param name="state">How to display progress. Use <see cref="TaskbarProgressState.None"/> to clear it.</param>
+	/// <param name="value">Fraction complete from 0 to 1, used for normal, paused and error states.</param>
+	public void SetTaskbarProgress( TaskbarProgressState state, float value = 0 )
+	{
+		if ( Handle == IntPtr.Zero ) return;
+
+		if ( !Sdl.SetWindowProgressState( Handle, state ) ) return;
+
+		if ( state is TaskbarProgressState.Normal or TaskbarProgressState.Paused or TaskbarProgressState.Error )
+		{
+			Sdl.SetWindowProgressValue( Handle, value );
+		}
 	}
 
 	/// <summary>
