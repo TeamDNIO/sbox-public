@@ -37,6 +37,8 @@ internal class GameInstance : IGameInstance
 
 	public bool IsLoading => !_loadingFinished;
 
+	internal bool IsSoloLaunch { get; }
+
 	/// <summary>
 	/// Access to the filesystem for this game. This is either going to be inside the package or the project folder.
 	/// </summary>
@@ -60,10 +62,11 @@ internal class GameInstance : IGameInstance
 
 	protected GameLoadingFlags flags;
 
-	public GameInstance( string ident, GameLoadingFlags flags )
+	public GameInstance( string ident, GameLoadingFlags flags, bool solo = false )
 	{
 		Ident = ident;
 		this.flags = flags;
+		IsSoloLaunch = solo;
 	}
 
 	/// <summary>
@@ -178,7 +181,7 @@ internal class GameInstance : IGameInstance
 
 		LoadingScreen.Title = "Fetching Package Info";
 		Api.Activity.LoadStage( "fetch" );
-		_package = await Package.FetchAsync( Ident, false );
+		_package = await Package.FetchAsync( Ident, false ).WaitAsync( token );
 
 		// A newer load may have started while we were fetching. Bail before we
 		// touch the shared loading screen state that now belongs to it.

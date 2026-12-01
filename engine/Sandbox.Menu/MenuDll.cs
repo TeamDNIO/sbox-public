@@ -329,6 +329,7 @@ internal sealed partial class MenuDll : IMenuDll
 			Log.Error( e, "Error in PackageLoader tick" );
 		}
 
+		MenuUtility.CheckGameLaunchAuthority();
 		MenuUtility.Tick?.Invoke();
 
 		// Run any pending queue'd mainthread tasks here
@@ -341,7 +342,7 @@ internal sealed partial class MenuDll : IMenuDll
 	{
 		using var _ = EnterScope();
 
-		if ( Input.EscapePressed && IGameInstance.Current is not null && !Application.IsEditor )
+		if ( Input.EscapePressed && !Application.IsEditor )
 		{
 			Input.EscapePressed = false;
 			IModalSystem.Current?.PauseMenu();
