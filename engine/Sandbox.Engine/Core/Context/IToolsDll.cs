@@ -75,4 +75,6 @@ internal unsafe interface IToolsDll
 	/// </summary>
 	public Task OnInitializeHost();
 
+	public HashSet<string> FindUsedFiles( Project project, string sceneJson );
+
 }
