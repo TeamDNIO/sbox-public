@@ -2,7 +2,6 @@ using System.Collections;
 using System.Collections.Immutable;
 using System.Linq;
 using Sandbox.Helpers;
-using Sandbox.MovieMaker;
 
 namespace Editor.MovieMaker;
 
@@ -138,10 +137,7 @@ public sealed class SessionHistory : IReadOnlyList<IHistoryItem>, IUndoSystem
 }
 
 internal sealed record SessionProperties(
-	MovieTime? TimeOffset,
-	float? PixelsPerSecond,
 	int FrameRate,
-	MovieTime? PlayheadTime,
 	ImmutableHashSet<Guid>? SelectedTracks );
 
 internal sealed record EditModeSnapshot(
@@ -157,16 +153,11 @@ partial class Session
 
 	internal SessionSnapshot Snapshot()
 	{
-		var timeline = Editor.TimelinePanel?.Timeline;
-
 		return new SessionSnapshot(
 			Project.Serialize(),
 			EditMode?.Snapshot(),
 			new SessionProperties(
-				timeline?.TimeOffset,
-				timeline?.PixelsPerSecond,
 				FrameRate,
-				PlayheadTime,
 				[..TrackList.SelectedTracks.Select( x => x.Track.Id )] ) );
 	}
 
@@ -174,26 +165,14 @@ partial class Session
 	{
 		Project.Deserialize( snapshot.Project.DeepClone() );
 
-		// Snapshots don't include placeholders for movies still being imported, so put them back
-
-		RestorePendingImports();
-
-		// Edit modes can restore previews of pending changes, which need views for restored tracks
-
-		TrackList.Update();
-
 		if ( snapshot.EditMode is { } editMode && SetEditMode( editMode.Type ) && editMode.Data is { } data )
 		{
 			EditMode?.Restore( data );
 		}
 
-		var timeline = Editor.TimelinePanel?.Timeline;
-
-		timeline?.SetView(
-			snapshot.Properties.TimeOffset ?? timeline.TimeOffset,
-			snapshot.Properties.PixelsPerSecond ?? timeline.PixelsPerSecond );
-
 		FrameRate = snapshot.Properties.FrameRate;
+
+		TrackList.Update();
 
 		if ( snapshot.Properties.SelectedTracks is { } selected )
 		{
@@ -202,10 +181,7 @@ partial class Session
 
 		EditMode?.PostRestore();
 
-		if ( snapshot.Properties.PlayheadTime is { } time )
-		{
-			PlayheadTime = time;
-		}
+		ApplyFrame( PreviewTime ?? PlayheadTime );
 
 		return true;
 	}
