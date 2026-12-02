@@ -16,7 +16,7 @@ public static partial class ModelDoc
 	{
 		ArgumentException.ThrowIfNullOrWhiteSpace( filename );
 		ThreadSafe.AssertIsMainThread();
-		if ( !g_pToolFramework2.InitEngineTool( "modeldoc_editor" ) )
+		if ( !EngineTools.Init( "modeldoc_editor" ) )
 			throw new InvalidOperationException( "Cannot read morph channels: ModelDoc could not be initialized." );
 
 		using var names = NativeEngine.ModelDoc.GetMorphChannels( filename, out var success );
@@ -50,7 +50,7 @@ public static partial class ModelDoc
 	{
 		ArgumentException.ThrowIfNullOrWhiteSpace( filename );
 		ThreadSafe.AssertIsMainThread();
-		if ( !g_pToolFramework2.InitEngineTool( "modeldoc_editor" ) )
+		if ( !EngineTools.Init( "modeldoc_editor" ) )
 			throw new InvalidOperationException( "Cannot read animation takes: ModelDoc could not be initialized." );
 
 		using var names = NativeEngine.ModelDoc.GetAnimationTakes( filename, take, out frameCount );

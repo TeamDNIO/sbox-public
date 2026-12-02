@@ -396,6 +396,9 @@ public class CreateModelFromMeshDialog : Widget
 
 	void OnCreate()
 	{
+		if ( !EngineTools.EnsureAvailable( "modeldoc_editor" ) )
+			return;
+
 		EditorCookie.Set( OptionsCookie, _options );
 
 		Close();
@@ -433,7 +436,7 @@ public class CreateModelFromMeshDialog : Widget
 
 	void CreateModel( Asset mesh, string outputPath, MaterialGenerationPlan plan )
 	{
-		if ( !g_pToolFramework2.InitEngineTool( "modeldoc_editor" ) )
+		if ( !EngineTools.Init( "modeldoc_editor" ) )
 			return;
 
 		var document = CModelDoc.Create();
