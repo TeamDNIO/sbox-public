@@ -580,6 +580,9 @@ public abstract partial class Asset
 			{
 				obj.SaveToDisk( filename, jsonString );
 
+				if ( !OperatingSystem.IsWindows() )
+					IAssetSystem.RegisterAssetFile( filename );
+
 				Compile( false );
 				if ( register )
 					obj.Register( Path );
