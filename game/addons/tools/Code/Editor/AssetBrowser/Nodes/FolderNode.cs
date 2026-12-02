@@ -126,7 +126,7 @@ partial class FolderNode : TreeNode<LocalAssetBrowser.Location>
 
 		// Aggregate locations (Recents, Everything) aren't disk paths
 		if ( Uri.TryCreate( Value.Path, UriKind.Absolute, out var url ) && url.IsFile )
-			drag.Data.Url = url;
+			drag.Data.Url = new System.Uri( System.IO.Path.GetFullPath( Value.Path ) );
 
 		drag.Execute();
 
