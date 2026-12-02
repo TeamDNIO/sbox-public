@@ -571,6 +571,34 @@ internal partial class GameInstanceDll
 
 	readonly record struct PreparedNetworkFile( string Name, byte[] Contents, LargeNetworkFiles.LargeFileInfo? Large );
 
+	HashSet<string> _usedFiles;
+
+	static HashSet<string> FindUsedFiles( Project project )
+	{
+		if ( project?.Config.PublishUsedAssetsOnly != true || IToolsDll.Current is not { } tools )
+			return null;
+
+		try
+		{
+			using var blobs = BlobDataSerializer.Capture();
+			return tools.FindUsedFiles( project, Game.ActiveScene?.Serialize()?.ToJsonString() );
+		}
+		catch ( Exception e )
+		{
+			Log.Warning( e, "Couldn't find the files this project uses, joining instances will download all of its libraries" );
+			return null;
+		}
+	}
+
+	internal static bool IsUnusedLibraryFile( string filename, bool isGameFile, HashSet<string> usedFiles, IEnumerable<string> includePaths )
+	{
+		if ( usedFiles is null || isGameFile ) return false;
+		if ( !filename.EndsWith( "_c", StringComparison.OrdinalIgnoreCase ) || filename.EndsWith( ".shader_c", StringComparison.OrdinalIgnoreCase ) ) return false;
+
+		filename = filename.NormalizeFilename();
+		return !usedFiles.Contains( filename ) && !includePaths.Any( x => filename.WildcardMatch( x ) );
+	}
+
 	internal static void AddNetworkFile( BaseFileSystem source, BaseFileSystem mounted, string filename,
 		SmallNetworkFiles smallFiles, LargeNetworkFiles largeFiles )
 	{
@@ -673,24 +701,36 @@ internal partial class GameInstanceDll
 
 		NetworkedFileSystem = fs;
 
+		_usedFiles = FindUsedFiles( project );
+
+		bool IsUnused( string file ) => IsUnusedLibraryFile( file, gameInstance.GameFileSystem.FileExists( file ), _usedFiles, _netIncludePaths );
+
 		var watcher = fs.Watch();
 		watcher.OnChanges += w =>
 		{
+			if ( _usedFiles is not null && FindUsedFiles( project ) is { } usedFiles )
+			{
+				var added = usedFiles.Where( x => !_usedFiles.Contains( x ) && fs.FileExists( x ) ).ToArray();
+				_usedFiles = usedFiles;
+				foreach ( var file in added ) UpdateNetworkFile( fs, file );
+			}
+
 			foreach ( var fileName in w.Changes )
 			{
+				if ( IsUnused( fileName ) ) continue;
 				UpdateNetworkFile( fs, fileName );
 			}
 		};
 
 		FileWatchers.Add( watcher );
-		PublishHostContentFiles( fs );
+		PublishHostContentFiles( fs, IsUnused );
 		NetworkTransientGeneratedFiles( project );
 
 		if ( AssetDownloadCache.DebugNetworkFiles )
 			Log.Info( $"..done in {sw.Elapsed.TotalSeconds:0.00}s" );
 	}
 
-	void PublishHostContentFiles( BaseFileSystem fs )
+	void PublishHostContentFiles( BaseFileSystem fs, Func<string, bool> isUnused )
 	{
 		// Workers resolve the source and the mounted download winner as they read. Keep both
 		// mount graphs and redirect targets stable from enumeration through publication.
@@ -698,7 +738,7 @@ internal partial class GameInstanceDll
 		string[] files;
 		using ( CpuListHostContent.Start() )
 		{
-			files = fs.FindFile( "/", "*", true ).Select( GetNetworkFileName ).Where( name => name is not null ).ToArray();
+			files = fs.FindFile( "/", "*", true ).Select( GetNetworkFileName ).Where( name => name is not null && !isUnused( name ) ).ToArray();
 		}
 
 		using ( CpuPrepareHostContent.Start() )
