@@ -33,6 +33,9 @@ internal static class AssemblyInitialize
 		InitializeTool( "ModelDoc", "modeldoc_editor", Managed.SourceModelDoc.NativeInterop.Initialize );
 		InitializeTool( "Animgraph", "animgraph_editor", Managed.SourceAnimgraph.NativeInterop.Initialize );
 
+		if ( !System.OperatingSystem.IsWindows() )
+			EngineTools.SetUnavailable( "met" );
+
 		IToolsDll.Current = new ToolsDll();
 	}
 
