@@ -1,16 +1,16 @@
 /// <summary>
 /// A TV screen entity that displays a linked CameraFeed, regardless of what produces it.
-/// Use the Wire tool to wire a Camera's video feed to this TV's display input.
+/// Drag a camera pip's video output to this TV's display input.
 /// </summary>
 [Title( "#entity.name.television" )]
+[Pip( PipCategory.Device ), Icon( "tv" )]
 public sealed class TVEntity : Component
 {
 	[Property]
 	public string ScreenMaterialName { get; set; } = "screen";
 
 	/// <summary>
-	/// The camera whose view is on the screen. A component input: only a Camera
-	/// can be linked here, and linking just sets this reference.
+	/// Connect a camera to show its view here.
 	/// </summary>
 	[Property, Hide, Icon( "connected_tv" ), Title( "#entity.property.display" ), SignalInput( Default = true )]
 	public CameraFeed Display { get; set; }
@@ -24,7 +24,7 @@ public sealed class TVEntity : Component
 	/// <summary>
 	/// Whether the television screen is switched on.
 	/// </summary>
-	[Property, Title( "#entity.property.tv_on" ), Description( "#entity.description.tv_on" ), ClientEditable, Group( "#entity.group.screen" )]
+	[Property, Sync( SyncFlags.FromHost ), SignalInput, Icon( "power_settings_new" ), Title( "#entity.property.tv_on" ), Description( "#entity.description.tv_on" ), ClientEditable, Group( "#entity.group.screen" )]
 	public bool On { get; set; } = true;
 
 	public float MaxRenderDistance { get; set; } = 1024f;

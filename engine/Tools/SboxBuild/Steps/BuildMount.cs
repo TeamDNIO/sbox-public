@@ -34,10 +34,10 @@ internal class BuildMount
 			var gameDir = Path.Combine( rootDir, "game" );
 			var outputDir = Path.GetFullPath( outputRoot ?? Path.Combine( gameDir, "mounts" ) );
 
-			var menuBuildPath = Path.Combine( gameDir, "bin", "managed", OperatingSystem.IsWindows() ? "MenuBuild.exe" : "MenuBuild" );
-			if ( !File.Exists( menuBuildPath ) )
+			var projectBuildPath = Path.Combine( gameDir, "bin", "managed", OperatingSystem.IsWindows() ? "ProjectBuild.exe" : "ProjectBuild" );
+			if ( !File.Exists( projectBuildPath ) )
 			{
-				Log.Error( $"MenuBuild not found at {menuBuildPath} - build managed first" );
+				Log.Error( $"ProjectBuild not found at {projectBuildPath} - build managed first" );
 				return ExitCode.Failure;
 			}
 
@@ -62,7 +62,7 @@ internal class BuildMount
 
 			foreach ( var projectFile in projectFiles )
 			{
-				if ( !Build( menuBuildPath, gameDir, projectFile, outputDir ) )
+				if ( !Build( projectBuildPath, gameDir, projectFile, outputDir ) )
 					return ExitCode.Failure;
 			}
 
@@ -76,7 +76,7 @@ internal class BuildMount
 		}
 	}
 
-	static bool Build( string menuBuildPath, string gameDir, string projectFile, string outputRoot )
+	static bool Build( string projectBuildPath, string gameDir, string projectFile, string outputRoot )
 	{
 		var projectDir = Path.GetDirectoryName( projectFile );
 		var name = Path.GetFileName( projectDir );
@@ -90,7 +90,7 @@ internal class BuildMount
 
 		Directory.CreateDirectory( outputDir );
 
-		if ( !Utility.RunProcess( menuBuildPath, $"--project \"{projectFile}\" --out \"{outputDir}\"", gameDir ) )
+		if ( !Utility.RunProcess( projectBuildPath, $"--project \"{projectFile}\" --out \"{outputDir}\"", gameDir ) )
 		{
 			Log.Error( $"Failed to compile mount '{name}'" );
 			return false;
@@ -245,7 +245,6 @@ internal class BuildMount
 				Roots = [new ContentRoot( mod, rootDir, Path.Combine( temp, "state" ) )],
 				ReadOnlyMounts = [.. ContentRoots.Engine( gameDir ).Select( x => (x.Mod, x.Path) )],
 				OutputRoots = new Dictionary<string, string> { ["transient"] = rootDir },
-				OutputFallbacks = new Dictionary<string, string> { ["transient"] = Path.Combine( gameDir, "addons", "menu", "Transients" ) },
 				MaxJobs = ResourceCompiler.DefaultMaxJobs,
 			};
 
