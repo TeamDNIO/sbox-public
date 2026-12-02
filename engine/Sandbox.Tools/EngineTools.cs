@@ -32,6 +32,23 @@
 			return !UnavailableTools.Contains( library );
 		}
 
+		internal static bool Init( string library )
+		{
+			return IsAvailable( library ) && g_pToolFramework2.InitEngineTool( library );
+		}
+
+		internal static string GetNativeEditor( string extension )
+		{
+			return extension?.ToLowerInvariant() switch
+			{
+				"vmdl" or "vmdl_prefab" or "vmodel_template" => "modeldoc_editor",
+				"vanmgrph" => "animgraph_editor",
+				"vmat" => "met",
+				"vmap" => "hammer",
+				_ => null
+			};
+		}
+
 		internal static bool EnsureAvailable( string library )
 		{
 			if ( !UnavailableTools.Contains( library ) )
