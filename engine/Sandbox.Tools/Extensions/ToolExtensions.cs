@@ -14,6 +14,12 @@ public static partial class SandboxToolExtensions
 	/// won't be able to paint on it anymore with Qt's Paint stuff. 
 	/// </summary>
 	public static bool RenderToPixmap( this SceneCamera camera, Pixmap targetPixmap, bool async = false )
+		=> RenderToPixmap( camera, targetPixmap, default( ViewSetup ) );
+
+	/// <summary>
+	/// Render this camera to the target pixmap with per-view overrides.
+	/// </summary>
+	public static bool RenderToPixmap( this SceneCamera camera, Pixmap targetPixmap, in ViewSetup setup )
 	{
 		if ( camera.World == null )
 			return false;
@@ -24,7 +30,7 @@ public static partial class SandboxToolExtensions
 		camera.OnPreRender( targetPixmap.Size );
 
 		using Bitmap bitmap = new Bitmap( targetPixmap.Width, targetPixmap.Height );
-		camera.RenderToBitmap( bitmap );
+		camera.RenderToBitmap( bitmap, setup );
 		targetPixmap.UpdateFromPixels( bitmap );
 
 		return true;
@@ -36,6 +42,28 @@ public static partial class SandboxToolExtensions
 	public static void RenderToTexture( this SceneCamera camera, Texture texture, Vector2? size, in ViewSetup config )
 	{
 		camera.RenderToTexture( texture, size, in config );
+	}
+
+	/// <summary>
+	/// Copy <paramref name="source"/> into <paramref name="target"/> and render the game scene
+	/// (no editor debug overlays) to <paramref name="pixmap"/>. Used by Camera Preview.
+	/// </summary>
+	public static bool RenderCameraPreview( this CameraComponent source, SceneCamera target, Pixmap pixmap )
+	{
+		if ( !source.IsValid() || source.Scene is null || target is null )
+			return false;
+
+		if ( pixmap == null || pixmap.Width <= 1 || pixmap.Height <= 1 )
+			return false;
+
+		using ( source.Scene.Push() )
+		{
+			source.Scene.PreCameraRender();
+			source.UpdateSceneCamera( target );
+			target.Rect = new Rect( 0, 0, 1, 1 );
+			target.Worlds.Clear();
+			return target.RenderToPixmap( pixmap, new ViewSetup { EnableDebugOverlays = false } );
+		}
 	}
 
 	/// <summary>
