@@ -723,6 +723,10 @@ public partial class SceneViewportWidget : Widget
 
 		var editingWorkPlane = Tools.Frame( _activeCamera, Session, GizmoInstance.Input.IsHovered, this );
 
+		// Orbit sets OrbitClick while Alt+drag is active; clear it after tools see the release.
+		if ( Application.MouseButtons == MouseButtons.None )
+			SceneEditorExtensions.ClearOrbitClick();
+
 		if ( State.ShowGrid )
 		{
 			var frame = Session.WorkPlane;
