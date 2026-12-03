@@ -80,6 +80,14 @@ public static class SceneEditorExtensions
 	public static bool IsControllingCamera => IsDraggingCamera || IsPilotingCamera;
 
 	/// <summary>
+	/// True after Alt+drag camera orbit until the mouse is released. Empty-click deselect
+	/// must ignore that release or orbiting clears the selection.
+	/// </summary>
+	public static bool OrbitClick { get; private set; }
+
+	public static void ClearOrbitClick() => OrbitClick = false;
+
+	/// <summary>
 	/// Helper to easily set up all of the inputs for this camera and widget. This is assuming
 	/// that the passed in widget is the render panel.
 	/// </summary>
@@ -310,6 +318,7 @@ public static class SceneEditorExtensions
 			distance = distance.Clamp( 0, 10000 );
 			camera.WorldPosition = orbitPosition + camera.WorldRotation.Backward * distance;
 			self.ClearCameraSmoothing();
+			OrbitClick = true;
 
 			return true;
 		}
@@ -325,6 +334,7 @@ public static class SceneEditorExtensions
 		else
 			canvas.Cursor = CursorShape.ClosedHand;
 
+		OrbitClick = true;
 		return true;
 	}
 

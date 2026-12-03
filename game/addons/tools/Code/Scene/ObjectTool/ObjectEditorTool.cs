@@ -40,6 +40,10 @@ public class ObjectEditorTool : EditorTool
 
 		if ( Gizmo.WasLeftMouseReleased && !Gizmo.Pressed.Any && !IsBoxSelecting )
 		{
+			// Alt+LMB orbit restores the cursor on release; that release is not an empty click.
+			if ( SceneEditorExtensions.OrbitClick || Gizmo.IsAltPressed )
+				return;
+
 			using ( Scene.Editor?.UndoScope( "Deselect all" ).Push() )
 			{
 				EditorScene.Selection.Clear();
