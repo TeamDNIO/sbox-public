@@ -216,11 +216,7 @@ class CameraToolWindow : WidgetWindow
 		SceneWidget = new SceneWidget( this );
 		SceneWidget.FixedWidth = PreviewWidth;
 		SceneWidget.FixedHeight = PreviewWidth * 9f / 16f;
-
-		if ( targetComponent is CameraComponent camera )
-		{
-			SceneWidget.Scene = camera.Scene;
-		}
+		SceneWidget.SourceCamera = targetComponent;
 
 		Layout.Add( SceneWidget );
 		Layout.Margin = 4;
@@ -389,14 +385,8 @@ class CameraToolWindow : WidgetWindow
 
 	public void ToolUpdate()
 	{
-		if ( !targetComponent.IsValid() )
-			return;
-
 		if ( SceneWidget.IsValid() )
-		{
-			targetComponent.UpdateSceneCamera( SceneWidget.Camera );
-			SceneWidget.Camera.Rect = new Rect( 0, 0, 1, 1 );
-		}
+			SceneWidget.SourceCamera = targetComponent;
 	}
 
 	void UpdateWindowTitle()
@@ -444,13 +434,13 @@ class CameraToolWindow : WidgetWindow
 		UpdateWindowTitle();
 
 		if ( SceneWidget.IsValid() )
-			SceneWidget.Scene = camera.IsValid() ? camera.Scene : null;
+			SceneWidget.SourceCamera = camera;
 	}
 }
 
 class SceneWidget : Widget
 {
-	public Scene Scene { get; set; }
+	public CameraComponent SourceCamera { get; set; }
 	public SceneCamera Camera { get; set; } = new SceneCamera();
 
 	Pixmap pixmap;
@@ -472,13 +462,8 @@ class SceneWidget : Widget
 			pixmap = new Pixmap( realSize );
 		}
 
-		if ( Scene.IsValid() )
-		{
-			Camera.World = Scene.SceneWorld;
-			Camera.Worlds.Clear();
-
-			Camera.RenderToPixmap( pixmap, new ViewSetup { EnableDebugOverlays = false } );
-		}
+		if ( SourceCamera.IsValid() )
+			SourceCamera.RenderCameraPreview( Camera, pixmap );
 
 		Update();
 	}

@@ -45,6 +45,28 @@ public static partial class SandboxToolExtensions
 	}
 
 	/// <summary>
+	/// Copy <paramref name="source"/> into <paramref name="target"/> and render the game scene
+	/// (no editor debug overlays) to <paramref name="pixmap"/>. Used by Camera Preview.
+	/// </summary>
+	public static bool RenderCameraPreview( this CameraComponent source, SceneCamera target, Pixmap pixmap )
+	{
+		if ( !source.IsValid() || source.Scene is null || target is null )
+			return false;
+
+		if ( pixmap == null || pixmap.Width <= 1 || pixmap.Height <= 1 )
+			return false;
+
+		using ( source.Scene.Push() )
+		{
+			source.Scene.PreCameraRender();
+			source.UpdateSceneCamera( target );
+			target.Rect = new Rect( 0, 0, 1, 1 );
+			target.Worlds.Clear();
+			return target.RenderToPixmap( pixmap, new ViewSetup { EnableDebugOverlays = false } );
+		}
+	}
+
+	/// <summary>
 	/// Render this camera to the target widget. Once you do this the target widget becomes "externally painted", so you
 	/// won't be able to paint on it anymore with Qt's Paint stuff. 
 	/// </summary>
