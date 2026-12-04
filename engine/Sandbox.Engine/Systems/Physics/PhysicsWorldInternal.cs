@@ -53,6 +53,8 @@ internal abstract partial class PhysicsWorldInternal : IValid
 	/// </summary>
 	public CollisionRules CollisionRules { get; set; }
 
+	internal virtual void SyncCollisionRules() { }
+
 	internal bool IsTransient { get; set; }
 
 	/// <summary>

@@ -319,6 +319,8 @@ public class CollisionRules : ConfigData
 		_runtimePairs = pairs;
 	}
 
+	public void RefreshRuntime() => BuildRuntimeData();
+
 	protected override void OnValidate()
 	{
 		Pairs ??= new()
