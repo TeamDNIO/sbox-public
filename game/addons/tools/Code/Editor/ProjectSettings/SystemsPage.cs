@@ -11,6 +11,7 @@ internal sealed class SystemsPage : ProjectSettingsWindow.Category
 	TypeDescription _currentType;
 	bool _wantsEditScene;
 	Scene _scene;
+	SystemsConfig _systems;
 	Dictionary<(TypeDescription systemType, string propertyName), object> _scenePendingChanges = new();
 
 	internal override bool ShowTitle => false;
@@ -36,6 +37,8 @@ internal sealed class SystemsPage : ProjectSettingsWindow.Category
 	public override void OnInit( Project project )
 	{
 		base.OnInit( project );
+
+		_systems = ProjectSettings.Systems;
 
 		_modeControl = new SegmentedControl();
 		_modeControl.AddOption( "Global", "settings" );
@@ -116,7 +119,7 @@ internal sealed class SystemsPage : ProjectSettingsWindow.Category
 		targetSheet ??= _sheet;
 		targetSheet.Clear( true );
 
-		var serializedObject = new SystemSerializedObject( systemType, _wantsEditScene ? _scene : null, _wantsEditScene ? _scenePendingChanges : null );
+		var serializedObject = new SystemSerializedObject( systemType, _systems, _wantsEditScene ? _scene : null, _wantsEditScene ? _scenePendingChanges : null );
 
 		var properties = systemType.Properties
 			.Where( p => p.HasAttribute<PropertyAttribute>() && !p.HasAttribute<HideAttribute>() );
@@ -134,7 +137,9 @@ internal sealed class SystemsPage : ProjectSettingsWindow.Category
 	{
 		if ( !_wantsEditScene )
 		{
-			EditorUtility.SaveProjectSettings( ProjectSettings.Systems, "Systems.config" );
+			var systems = _systems ?? ProjectSettings.Systems;
+			EditorUtility.SaveProjectSettings( systems, "Systems.config" );
+			ProjectSettings.SetCached( "Systems.config", systems );
 		}
 		else
 		{
@@ -175,18 +180,21 @@ internal sealed class SystemsPage : ProjectSettingsWindow.Category
 file class SystemSerializedObject : SerializedObject
 {
 	private readonly TypeDescription _systemType;
+	private readonly SystemsConfig _systems;
 	private readonly Scene _scene;
 	private readonly Dictionary<(TypeDescription, string), object> _pendingChanges;
 
-	public SystemSerializedObject( TypeDescription systemType, Scene scene = null, Dictionary<(TypeDescription, string), object> pendingChanges = null )
+	public SystemSerializedObject( TypeDescription systemType, SystemsConfig systems, Scene scene = null, Dictionary<(TypeDescription, string), object> pendingChanges = null )
 	{
 		_systemType = systemType;
+		_systems = systems;
 		_scene = scene;
 		_pendingChanges = pendingChanges;
 	}
 
 	public TypeDescription SystemType => _systemType;
 	public Scene Scene => _scene;
+	public SystemsConfig Systems => _systems;
 
 	public override IEnumerable<object> Targets
 	{
@@ -214,7 +222,7 @@ file class SystemSerializedObject : SerializedObject
 		}
 		else
 		{
-			value = ProjectSettings.Systems.GetPropertyValue( _systemType, prop );
+			value = _systems.GetPropertyValue( _systemType, prop );
 		}
 
 		// Handle null value types by creating a default instance
@@ -237,7 +245,7 @@ file class SystemSerializedObject : SerializedObject
 		}
 		else
 		{
-			ProjectSettings.Systems.SetPropertyValue( _systemType, prop, value );
+			_systems.SetPropertyValue( _systemType, prop, value );
 		}
 	}
 }
@@ -275,7 +283,7 @@ file class SystemPropertyWrapper : SerializedProperty
 			return base.GetDefault();
 		}
 
-		if ( ProjectSettings.Systems.TryGetPropertyValue( _parent.SystemType, _property, out var value ) )
+		if ( _parent.Systems.TryGetPropertyValue( _parent.SystemType, _property, out var value ) )
 		{
 			return value;
 		}

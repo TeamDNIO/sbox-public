@@ -165,6 +165,12 @@ internal sealed partial class PhysicsWorld3d : PhysicsWorldInternal, IHandle
 		_collisionRulesHash = hash;
 	}
 
+	internal override void SyncCollisionRules()
+	{
+		_collisionRulesHash = int.MinValue;
+		UpdateCollisionRulesHash();
+	}
+
 	DelegateFunctionPointer onIntersectionFunctionPointer;
 
 	internal unsafe void ProcessIntersections()
