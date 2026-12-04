@@ -190,8 +190,43 @@ public static class ShaderFormat
 	/// </summary>
 	public static IEnumerable<string> ModuleSources( string folder, SearchOption option = SearchOption.TopDirectoryOnly )
 	{
-		if ( !Directory.Exists( folder ) ) return [];
-		return Directory.GetFiles( folder, "*.shader", option );
+		if ( !Directory.Exists( folder ) ) yield break;
+		var seen = new HashSet<string>( OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal );
+		foreach ( var file in Directory.GetFiles( folder, "*.shader", option ) )
+		{
+			var canonical = CanonicalShaderPath( file );
+			if ( !seen.Add( canonical ) ) continue;
+			yield return canonical;
+		}
+	}
+
+	/// <summary>
+	/// One path for a shader file: on Linux, lowercase directory symlinks (e.g. <c>toolgun</c> → <c>Toolgun</c>) make directory
+	/// walks return the same module twice; resolve those links so surfaces compile once.
+	/// </summary>
+	static string CanonicalShaderPath( string path )
+	{
+		path = Path.GetFullPath( path );
+		if ( OperatingSystem.IsWindows() ) return path;
+
+		var directory = Path.GetDirectoryName( path );
+		var fileName = Path.GetFileName( path );
+		if ( string.IsNullOrEmpty( directory ) || string.IsNullOrEmpty( fileName ) ) return path;
+
+		return Path.Combine( CanonicalShaderDirectory( directory ), fileName );
+	}
+
+	static string CanonicalShaderDirectory( string directory )
+	{
+		directory = Path.GetFullPath( directory );
+		var parent = Path.GetDirectoryName( directory );
+		var name = Path.GetFileName( directory );
+		if ( string.IsNullOrEmpty( parent ) || string.IsNullOrEmpty( name ) ) return directory;
+
+		var combined = Path.Combine( CanonicalShaderDirectory( parent ), name );
+		if ( Directory.Exists( combined ) && Directory.ResolveLinkTarget( combined, returnFinalTarget: true ) is { } link )
+			return link.FullName;
+		return combined;
 	}
 
 	/// <summary>
