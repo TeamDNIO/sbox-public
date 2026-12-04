@@ -16,6 +16,8 @@ public partial class CollisionMatrixWidget : Widget
 
 	CollisionRules current;
 
+	public CollisionRules Rules => current;
+
 	string[] tags;
 	public List<Layout> rows = new();
 
@@ -247,6 +249,7 @@ public partial class CollisionMatrixWidget : Widget
 			current.Pairs[(left, right)] = rule;
 		}
 
+		current.RefreshRuntime();
 		Update();
 		ValueChanged?.Invoke();
 	}
@@ -264,6 +267,7 @@ public partial class CollisionMatrixWidget : Widget
 
 		current.Defaults.Remove( layer );
 
+		current.RefreshRuntime();
 		Rebuild( current );
 		ValueChanged?.Invoke();
 	}
@@ -278,6 +282,7 @@ public partial class CollisionMatrixWidget : Widget
 		if ( !current.Defaults.TryAdd( layer, CollisionRules.Result.Unset ) )
 			return;
 
+		current.RefreshRuntime();
 		Rebuild( current );
 		ValueChanged?.Invoke();
 	}

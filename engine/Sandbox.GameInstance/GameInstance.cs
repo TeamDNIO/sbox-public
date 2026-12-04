@@ -392,6 +392,7 @@ internal class GameInstance : IGameInstance
 		Input.ReadConfig( ProjectSettings.Input );
 		Audio.Mixer.LoadFromSettings( ProjectSettings.Mixer, GlobalContext.Current.TypeLibrary );
 		LoadCursors();
+		ProjectSettings.ApplyCollision();
 	}
 
 	/// <summary>

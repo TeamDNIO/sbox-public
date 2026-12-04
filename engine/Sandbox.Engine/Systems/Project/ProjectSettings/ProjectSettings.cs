@@ -69,6 +69,30 @@ public class ProjectSettings
 		return config;
 	}
 
+	public static void SetCached<T>( string filename, T data ) where T : ConfigData
+	{
+		ArgumentNullException.ThrowIfNull( data );
+		_cache[filename] = data;
+	}
+
+	public static void ApplyCollision( CollisionRules rules = null )
+	{
+		rules ??= Collision;
+		ArgumentNullException.ThrowIfNull( rules );
+
+		rules.RefreshRuntime();
+		SetCached( "Collision.config", rules );
+
+		foreach ( var world in PhysicsWorldInternal.All )
+		{
+			if ( !world.IsValid )
+				continue;
+
+			world.CollisionRules = rules;
+			world.SyncCollisionRules();
+		}
+	}
+
 	/// <summary>
 	/// Read a config from any project's settings folder, defaults if it isn't there.
 	/// </summary>

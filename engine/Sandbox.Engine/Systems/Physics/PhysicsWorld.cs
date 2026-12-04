@@ -80,7 +80,11 @@ public sealed partial class PhysicsWorld : IValid
 	public CollisionRules CollisionRules
 	{
 		get => _world.CollisionRules;
-		set => _world.CollisionRules = value;
+		set
+		{
+			_world.CollisionRules = value;
+			_world.SyncCollisionRules();
+		}
 	}
 
 	internal bool IsTransient
