@@ -1,3 +1,4 @@
+using System;
 using System.IO;
 using System.Text.Json;
 
@@ -100,11 +101,18 @@ internal static class SceneSource
 			if ( !editor.IsMounted && FindAsset( source ) is { } asset )
 			{
 				var path = asset.GetCompiledFile( true );
-				// Clear all removes the runtime scene too. Materialize the ordinary resource when play next needs it.
-				if ( !File.Exists( path ) && asset.Compile( false ) )
-					path = asset.GetCompiledFile( true );
+				var sourcePath = asset.GetSourceFile( true );
 
-				if ( string.IsNullOrEmpty( path ) )
+				if ( string.IsNullOrEmpty( path ) || !File.Exists( path ) || IsCompiledSceneStale( sourcePath, path ) )
+				{
+					if ( !OperatingSystem.IsWindows() && !string.IsNullOrEmpty( sourcePath ) && File.Exists( sourcePath ) )
+						IAssetSystem.RegisterAssetFile( sourcePath );
+
+					if ( asset.Compile( false ) )
+						path = asset.GetCompiledFile( true );
+				}
+
+				if ( string.IsNullOrEmpty( path ) || !File.Exists( path ) )
 					throw new FileNotFoundException( $"No compiled file exists for '{asset.Path}'." );
 				return SceneFile.FromCompiled( asset.Path, asset.Guid, File.ReadAllBytes( path ) );
 			}
@@ -119,5 +127,20 @@ internal static class SceneSource
 			Log.Error( e, $"Could not load compiled scene '{source.ResourcePath}'." );
 			return null;
 		}
+	}
+
+	internal static bool IsCompiledSceneStale( string sourcePath, string compiledPath )
+	{
+		if ( string.IsNullOrEmpty( sourcePath ) || string.IsNullOrEmpty( compiledPath ) )
+			return false;
+		if ( !File.Exists( sourcePath ) || !File.Exists( compiledPath ) )
+			return false;
+
+		var compiledTime = File.GetLastWriteTimeUtc( compiledPath );
+		if ( File.GetLastWriteTimeUtc( sourcePath ) > compiledTime )
+			return true;
+
+		var blobPath = sourcePath + "_d";
+		return File.Exists( blobPath ) && File.GetLastWriteTimeUtc( blobPath ) > compiledTime;
 	}
 }
