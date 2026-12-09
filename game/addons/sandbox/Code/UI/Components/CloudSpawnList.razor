@@ -28,7 +28,7 @@
         }
         else
         {
-            <MixedVirtualGrid @ref=Grid Items=@Packages OnLastCell=@LoadMore ItemSize=@IconSize.ItemSize() class="@IconSize.CssClass() labeled-grid">
+            <MixedVirtualGrid @ref=Grid Items=@Packages OnLastCell=@LoadMore ItemSize=@IconSize.ItemSize() class=@($"{IconSize.CssClass()} labeled-grid")>
                 <Item Context="item">
                     @if ( item is Package package )
                     {

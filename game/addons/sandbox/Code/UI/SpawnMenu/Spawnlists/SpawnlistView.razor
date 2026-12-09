@@ -72,7 +72,7 @@
         }
         else
         {
-            <MixedVirtualGrid @ref=Grid class="@IconSize.CssClass() @( _editMode ? "editing" : "" )" Items=@items ItemSize=@IconSize.ItemSize() CanAcceptDrop=@CanAcceptDrop OnDropIndex=@OnDropIndex>
+            <MixedVirtualGrid @ref=Grid class=@($"{IconSize.CssClass()} {( _editMode ? "editing" : "" )}") Items=@items ItemSize=@IconSize.ItemSize() CanAcceptDrop=@CanAcceptDrop OnDropIndex=@OnDropIndex>
                 <Item Context="item">
                     @if ( item is SpawnlistItem spawnItem )
                     {

@@ -117,6 +117,15 @@ internal sealed partial class TypeLibraryScriptResolver
 
 		private void AddShortName( Type type )
 		{
+			// Mount spawn-menu folders become types like Source1.Dods.Prefabs.Npcs / Source1.Csgo.Prefabs.Npcs.
+			// Indexing those short names makes every `using Sandbox.Npcs` / bare `Npcs` look-up throw SCR_TYPE_AMBIGUOUS
+			// and the script editor cannot open .csx files. Keep full names; skip short-name collisions for Prefabs.* folders.
+			if ( type.Namespace?.Contains( ".Prefabs", StringComparison.Ordinal ) == true
+			     || type.FullName?.Contains( ".Prefabs.", StringComparison.Ordinal ) == true )
+			{
+				return;
+			}
+
 			if ( names.TryAdd( type.Name, type ) )
 			{
 				return;

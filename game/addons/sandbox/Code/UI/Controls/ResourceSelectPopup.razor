@@ -26,7 +26,7 @@
             }
             else
             {
-            <MixedVirtualGrid @ref=Grid Items=@(_filteredItems) ItemSize=@ItemSize class="grid @(ListView ? "list-view" : IconSize.CssClass())">
+            <MixedVirtualGrid @ref=Grid Items=@(_filteredItems) ItemSize=@ItemSize class=@($"grid {(ListView ? "list-view" : IconSize.CssClass())}")>
                 <Item Context="item">
                     @{ var value = item is ListEntry row ? row.Value : item; }
                     @if (value is Resource res)
