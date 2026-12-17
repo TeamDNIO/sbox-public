@@ -40,7 +40,11 @@ public class VisualStudioCode : ICodeEditor
 
 	public bool IsInstalled() => GetLocation() is not null;
 
-	private static void Launch( string arguments ) => CodeEditorLocator.Launch( GetLocation(), arguments );
+	private static void Launch( string arguments )
+	{
+		CodeEditorLocator.Launch( GetLocation(), arguments );
+		CodeEditorLocator.RaiseWindow( "code", "Code", "code-url-handler" );
+	}
 
 	static string Location;
 

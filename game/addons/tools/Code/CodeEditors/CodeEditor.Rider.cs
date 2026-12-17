@@ -35,7 +35,12 @@ public class Rider : ICodeEditor
 
 	public bool IsInstalled() => FindRider() is not null;
 
-	private static void Launch( string arguments ) => CodeEditorLocator.Launch( FindRider(), arguments );
+	private static void Launch( string arguments )
+	{
+		CodeEditorLocator.Launch( FindRider(), arguments );
+		// Existing Rider instances open the file but stay behind s&box (esp. Wayland).
+		CodeEditorLocator.RaiseWindow( "jetbrains-rider", "rider", "Rider" );
+	}
 
 	private static string RiderPath;
 
